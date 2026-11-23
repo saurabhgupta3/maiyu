@@ -14,6 +14,8 @@ interface VoiceControlsProps {
     responseAudioUrl?: string;
     isSpeaking?: boolean;
 
+    onChatReplyChange?: (value: string) => void;
+
     onStartRecording: () => void | Promise<void>;
     onStopRecording: () => void;
     onReplayResponseAudio: () => void;
@@ -29,6 +31,7 @@ const VoiceControls = ({
     chatReply,
     responseAudioUrl,
     isSpeaking = false,
+    onChatReplyChange,
     onStartRecording,
     onStopRecording,
     onReplayResponseAudio,
@@ -111,9 +114,21 @@ const VoiceControls = ({
                         Maiyu replied:
                     </p>
 
-                    <p className="rounded-lg bg-blue-50 p-3 text-gray-900">
-                        {chatReply}
-                    </p>
+                    {onChatReplyChange ? (
+                        <textarea
+                            value={chatReply}
+                            onChange={(event) =>
+                                onChatReplyChange(event.target.value)
+                            }
+                            rows={4}
+                            className="w-full resize-y rounded-lg border border-blue-200 bg-blue-50 p-3 text-gray-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200"
+                            placeholder="Edit Maiyu's response here..."
+                        />
+                    ) : (
+                        <p className="rounded-lg bg-blue-50 p-3 text-gray-900">
+                            {chatReply}
+                        </p>
+                    )}
                 </div>
             )}
 
@@ -134,7 +149,7 @@ const VoiceControls = ({
                     </button>
 
                     <p className="text-xs text-gray-500">
-                        Replays the voice with avatar animation.
+                        Replays the voice using the current text above.
                     </p>
                 </div>
             )}

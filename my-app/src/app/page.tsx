@@ -3,29 +3,28 @@
 import { useEffect, useState } from "react";
 
 import AvatarStage from "../components/maiyu/AvatarStage";
-
 import VoiceControls from "../components/maiyu/VoiceControls";
-
 import ModeSelector from "../components/maiyu/ModeSelector";
-
 import LiveAvatarStage from "../components/maiyu/LiveAvatarStage";
 
 import { useStudioMode } from "../hooks/useStudioMode";
-
 import { useInstantMode } from "../hooks/useInstantMode";
-
 import { useLiveAvatar } from "../hooks/useLiveAvatar";
 
 import type { ConversationMode } from "../types/maiyu";
+
+import { parseDevanagari } from "@/lib/hindi-parser/parser";
 
 export default function Home() {
     const [message, setMessage] = useState("");
 
     const [imgSrc, setImgSrc] = useState("/person.png");
+
     const [isInstantBlinking, setIsInstantBlinking] = useState(false);
 
-    // Instant Mode is selected by default.
+    const parsedText = parseDevanagari("किताब");
 
+    // Instant Mode is selected by default.
     const [selectedMode, setSelectedMode] =
         useState<ConversationMode>("instant");
 
@@ -35,27 +34,16 @@ export default function Home() {
 
     const {
         isRecording: studioIsRecording,
-
         isStartingRecording: studioIsStartingRecording,
-
         isProcessingAudio: studioIsProcessingAudio,
-
         audioStatus: studioAudioStatus,
-
         recordedAudioUrl: studioRecordedAudioUrl,
-
         transcript: studioTranscript,
-
         chatReply: studioChatReply,
-
         avatarVideoUrl,
-
         avatarVideoRef,
-
         handleStartRecording: startStudioRecording,
-
         handleStopRecording: stopStudioRecording,
-
         handleCancelVideo,
     } = useStudioMode(() => {
         setImgSrc("/person.png");
@@ -67,34 +55,21 @@ export default function Home() {
 
     const {
         isRecording: instantIsRecording,
-
         isStartingRecording: instantIsStartingRecording,
-
         isProcessingAudio: instantIsProcessingAudio,
-
         audioStatus: instantAudioStatus,
-
         recordedAudioUrl: instantRecordedAudioUrl,
-
         transcript: instantTranscript,
-
         chatReply: instantChatReply,
-
         speechAudioUrl,
-
         isSpeaking: instantIsSpeaking,
-
-        isMouthOpen: instantIsMouthOpen,
-
+        mouthImage: instantMouthImage,
         speechDuration: instantSpeechDuration,
-
         handleStartRecording: startInstantRecording,
-
         handleStopRecording: stopInstantRecording,
-
         handleStopSpeech,
-
         handleReplaySpeech,
+        handleChatReplyChange,
     } = useInstantMode();
 
     // --------------------------------
@@ -103,17 +78,11 @@ export default function Home() {
 
     const {
         videoRef: liveVideoRef,
-
         sessionState: liveSessionState,
-
         isStreamReady: liveIsStreamReady,
-
         isLoading: liveIsLoading,
-
         error: liveError,
-
         handleStartSession: startLiveSession,
-
         handleStopSession: stopLiveSession,
     } = useLiveAvatar();
 
@@ -121,7 +90,7 @@ export default function Home() {
     // INSTANT AVATAR BLINK ANIMATION
     // --------------------------------
 
-    // Mouth movement comes from actual audio analysis.
+    // Mouth movement comes from the selected Devanagari unit.
     // Blinking is estimated using sentence-ending punctuation.
 
     useEffect(() => {
@@ -137,15 +106,18 @@ export default function Home() {
             | undefined;
 
         const blinkAt = (delay: number) => {
-            const timer = setTimeout(() => {
-                setIsInstantBlinking(true);
+            const timer = setTimeout(
+                () => {
+                    setIsInstantBlinking(true);
 
-                const closeEyesTimer = setTimeout(() => {
-                    setIsInstantBlinking(false);
-                }, 160);
+                    const closeEyesTimer = setTimeout(() => {
+                        setIsInstantBlinking(false);
+                    }, 160);
 
-                blinkTimers.push(closeEyesTimer);
-            }, Math.max(0, delay));
+                    blinkTimers.push(closeEyesTimer);
+                },
+                Math.max(0, delay)
+            );
 
             blinkTimers.push(timer);
         };
@@ -156,7 +128,10 @@ export default function Home() {
             ? Array.from(reply.matchAll(/[.!?]+(?=\s|$)/g))
             : [];
 
-        if (instantSpeechDuration > 0 && sentenceEndings.length > 0) {
+        if (
+            instantSpeechDuration > 0 &&
+            sentenceEndings.length > 0
+        ) {
             sentenceEndings.forEach((match) => {
                 const characterPosition =
                     (match.index ?? 0) + match[0].length;
@@ -208,22 +183,25 @@ export default function Home() {
     // Blink image takes priority over mouth animation.
 
     useEffect(() => {
-        if (selectedMode !== "instant" || !instantIsSpeaking) {
+        if (selectedMode !== "instant") {
             setImgSrc("/person.png");
+            return;
+        }
+
+        if (!instantIsSpeaking) {
+            setImgSrc("/mouth_neutral.png");
             return;
         }
 
         if (isInstantBlinking) {
             setImgSrc("/person_blink.png");
         } else {
-            setImgSrc(
-                instantIsMouthOpen ? "/person_hi.png" : "/person.png"
-            );
+            setImgSrc(`/${instantMouthImage}`);
         }
     }, [
         selectedMode,
         instantIsSpeaking,
-        instantIsMouthOpen,
+        instantMouthImage,
         isInstantBlinking,
     ]);
 
@@ -258,7 +236,6 @@ export default function Home() {
         }
 
         setImgSrc("/person.png");
-
         setSelectedMode(mode);
     };
 
@@ -281,15 +258,12 @@ export default function Home() {
             const data = await response.json().catch(() => null);
 
             if (!response.ok) {
-                throw new Error(
-                    data?.message || "API request failed."
-                );
+                throw new Error(data?.message || "API request failed.");
             }
 
             setMessage(data.message);
         } catch (error) {
             console.error("Error:", error);
-
             setMessage("Something went wrong.");
         }
     };
@@ -319,13 +293,10 @@ export default function Home() {
             }
 
             speech.rate = 0.85;
-
             speech.pitch = 0.9;
-
             speech.volume = 1;
 
             window.speechSynthesis.cancel();
-
             window.speechSynthesis.speak(speech);
 
             setTimeout(() => {
@@ -333,6 +304,18 @@ export default function Home() {
             }, 800);
         }, 200);
     };
+
+    const testWords = [
+        "किताब",
+        "नमस्ते",
+        "प्रोग्रामिंग",
+        "आर्टिफिशियल",
+    ];
+
+    const testResults = testWords.map((word) => ({
+        word,
+        parsed: parseDevanagari(word),
+    }));
 
     // --------------------------------
     // HOMEPAGE
@@ -343,6 +326,49 @@ export default function Home() {
             <h1 className="text-center text-3xl font-bold">
                 Maiyu — AI Talker
             </h1>
+
+            <pre className="max-w-full overflow-x-auto rounded-lg bg-gray-900 p-4 text-sm text-white">
+                {JSON.stringify(parsedText, null, 2)}
+            </pre>
+
+            <div className="w-full max-w-3xl space-y-5">
+                {testResults.map((item) => (
+                    <div
+                        key={item.word}
+                        className="rounded-xl bg-gray-900 p-5 text-white"
+                    >
+                        <h2 className="mb-3 text-xl font-bold">
+                            {item.word}
+                        </h2>
+
+                        <div className="mb-3 flex flex-wrap gap-2">
+                            {item.parsed.map((unit, index) => (
+                                <div
+                                    key={`${item.word}-${index}`}
+                                    className="rounded-lg bg-gray-800 p-3"
+                                >
+                                    <p className="text-xl font-bold">
+                                        {unit.text}
+                                    </p>
+
+                                    <p className="text-sm text-blue-300">
+                                        {unit.consonants.join(" + ") ||
+                                            "No consonant"}
+                                    </p>
+
+                                    <p className="text-sm text-green-300">
+                                        {unit.vowel ?? "No vowel"}
+                                    </p>
+                                </div>
+                            ))}
+                        </div>
+
+                        <pre className="overflow-x-auto whitespace-pre-wrap text-sm">
+                            {JSON.stringify(item.parsed, null, 2)}
+                        </pre>
+                    </div>
+                ))}
+            </div>
 
             <p className="max-w-xl text-center text-xl">
                 Talk naturally with Maiyu, an interactive AI talker.
@@ -367,9 +393,7 @@ export default function Home() {
                 <AvatarStage
                     imgSrc={imgSrc}
                     avatarVideoUrl={
-                        selectedMode === "studio"
-                            ? avatarVideoUrl
-                            : ""
+                        selectedMode === "studio" ? avatarVideoUrl : ""
                     }
                     avatarVideoRef={avatarVideoRef}
                     onCancelVideo={handleCancelVideo}
@@ -395,9 +419,7 @@ export default function Home() {
             </button>
 
             {message && (
-                <p className="text-center text-xl">
-                    {message}
-                </p>
+                <p className="text-center text-xl">{message}</p>
             )}
 
             {/* INSTANT MODE */}
@@ -416,6 +438,7 @@ export default function Home() {
                     onStartRecording={startInstantRecording}
                     onStopRecording={stopInstantRecording}
                     onReplayResponseAudio={handleReplaySpeech}
+                    onChatReplyChange={handleChatReplyChange}
                 />
             )}
 
