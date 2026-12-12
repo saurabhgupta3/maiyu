@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useRef, useState } from "react";
@@ -24,17 +25,12 @@ export const useInstantMode = () => {
     const [chatReply, setChatReply] = useState("");
     const [speechAudioUrl, setSpeechAudioUrl] = useState("");
 
-    // Tracks actual audio playback for avatar animation.
     const [isSpeaking, setIsSpeaking] = useState(false);
-
-    // Tracks whether the audio analyser detects speech energy.
     const [isMouthOpen, setIsMouthOpen] = useState(false);
 
-    // Current mouth image selected from the spoken Devanagari unit.
     const [mouthImage, setMouthImage] =
         useState<MouthImage>("mouth_neutral.png");
 
-    // Actual duration of generated speech.
     const [speechDuration, setSpeechDuration] = useState(0);
 
     // --------------------------------
@@ -44,6 +40,7 @@ export const useInstantMode = () => {
     const mediaRecorderRef = useRef<MediaRecorder | null>(null);
     const streamRef = useRef<MediaStream | null>(null);
     const audioChunksRef = useRef<Blob[]>([]);
+
     const audioUrlRef = useRef<string | null>(null);
     const speechAudioUrlRef = useRef<string | null>(null);
     const speechAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -100,7 +97,6 @@ export const useInstantMode = () => {
             streamRef.current = stream;
             audioChunksRef.current = [];
 
-            // Clear previous conversation data.
             setTranscript("");
             setChatReply("");
             setAudioStatus("Listening... Speak now.");
@@ -113,7 +109,6 @@ export const useInstantMode = () => {
                 setRecordedAudioUrl("");
             }
 
-            // Select a supported recording format.
             const supportedTypes = [
                 "audio/webm;codecs=opus",
                 "audio/mp4",
@@ -163,7 +158,6 @@ export const useInstantMode = () => {
                     type: recorder.mimeType || "audio/webm",
                 });
 
-                // No audio captured.
                 if (audioBlob.size === 0) {
                     setAudioStatus(
                         "No audio was captured. Please try again."
@@ -173,7 +167,6 @@ export const useInstantMode = () => {
                     return;
                 }
 
-                // Create playback URL for user's recording.
                 const recordingUrl = URL.createObjectURL(audioBlob);
 
                 if (audioUrlRef.current) {
@@ -195,9 +188,7 @@ export const useInstantMode = () => {
 
                     const baseUrl = apiUrl.replace(/\/+$/, "");
 
-                    // --------------------------------
                     // STEP 1: TRANSCRIBE AUDIO
-                    // --------------------------------
 
                     setAudioStatus("Converting your voice into text...");
 
@@ -249,9 +240,7 @@ export const useInstantMode = () => {
 
                     setTranscript(spokenText);
 
-                    // --------------------------------
                     // STEP 2: GET GEMINI CHAT RESPONSE
-                    // --------------------------------
 
                     setAudioStatus("Maiyu is thinking...");
 
@@ -295,9 +284,7 @@ export const useInstantMode = () => {
 
                     setChatReply(reply);
 
-                    // --------------------------------
                     // STEP 3: GENERATE GEMINI TTS
-                    // --------------------------------
 
                     setAudioStatus("Generating Maiyu's voice...");
 
@@ -333,7 +320,6 @@ export const useInstantMode = () => {
                         );
                     }
 
-                    // Create URL for generated speech.
                     const responseAudioUrl =
                         URL.createObjectURL(speechBlob);
 
@@ -439,80 +425,89 @@ export const useInstantMode = () => {
     // REPLAY GENERATED SPEECH
     // --------------------------------
 
-    
-const handleReplaySpeech = async () => {
-    const textToSpeak = chatReply.trim();
+    const handleReplaySpeech = async () => {
+        const textToSpeak = chatReply.trim();
 
-    if (!textToSpeak) {
-        setAudioStatus("Please enter some text for Maiyu to speak.");
-        return;
-    }
-
-    try {
-        setAudioStatus("Generating speech from edited text...");
-
-        const apiUrl = process.env.NEXT_PUBLIC_API_URL;
-
-        if (!apiUrl) {
-            throw new Error("NEXT_PUBLIC_API_URL is not configured.");
+        if (!textToSpeak) {
+            setAudioStatus(
+                "Please enter some text for Maiyu to speak."
+            );
+            return;
         }
 
-        const baseUrl = apiUrl.replace(/\/+$/, "");
+        try {
+            setAudioStatus("Generating speech from edited text...");
 
-        const speechResponse = await fetch(`${baseUrl}/api/speak`, {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-                text: textToSpeak,
-            }),
-        });
+            const apiUrl = process.env.NEXT_PUBLIC_API_URL;
 
-        if (!speechResponse.ok) {
-            const errorData = await speechResponse
-                .json()
-                .catch(() => null);
+            if (!apiUrl) {
+                throw new Error(
+                    "NEXT_PUBLIC_API_URL is not configured."
+                );
+            }
 
-            throw new Error(
-                errorData?.message ||
-                    "Could not generate Maiyu's voice."
+            const baseUrl = apiUrl.replace(/\/+$/, "");
+
+            const speechResponse = await fetch(
+                `${baseUrl}/api/speak`,
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({
+                        text: textToSpeak,
+                    }),
+                }
+            );
+
+            if (!speechResponse.ok) {
+                const errorData = await speechResponse
+                    .json()
+                    .catch(() => null);
+
+                throw new Error(
+                    errorData?.message ||
+                        "Could not generate Maiyu's voice."
+                );
+            }
+
+            const speechBlob = await speechResponse.blob();
+
+            if (speechBlob.size === 0) {
+                throw new Error(
+                    "Maiyu's voice response was empty."
+                );
+            }
+
+            const newAudioUrl = URL.createObjectURL(speechBlob);
+
+            if (speechAudioRef.current) {
+                speechAudioRef.current.pause();
+                speechAudioRef.current.currentTime = 0;
+            }
+
+            if (speechAudioUrlRef.current) {
+                URL.revokeObjectURL(speechAudioUrlRef.current);
+            }
+
+            speechAudioUrlRef.current = newAudioUrl;
+            setSpeechAudioUrl(newAudioUrl);
+
+            setAudioStatus("Playing your edited response...");
+        } catch (error) {
+            console.error(
+                "Could not replay edited response:",
+                error
+            );
+
+            setAudioStatus(
+                error instanceof Error
+                    ? error.message
+                    : "Could not generate Maiyu's voice."
             );
         }
-
-        const speechBlob = await speechResponse.blob();
-
-        if (speechBlob.size === 0) {
-            throw new Error("Maiyu's voice response was empty.");
-        }
-
-        const newAudioUrl = URL.createObjectURL(speechBlob);
-
-        // Stop the previous audio before replacing it.
-        if (speechAudioRef.current) {
-            speechAudioRef.current.pause();
-            speechAudioRef.current.currentTime = 0;
-        }
-
-        // Release the previous audio URL.
-        if (speechAudioUrlRef.current) {
-            URL.revokeObjectURL(speechAudioUrlRef.current);
-        }
-
-        speechAudioUrlRef.current = newAudioUrl;
-        setSpeechAudioUrl(newAudioUrl);
-
-        setAudioStatus("Playing your edited response...");
-    } catch (error) {
-        console.error("Could not replay edited response:", error);
-
-        setAudioStatus(
-            error instanceof Error
-                ? error.message
-                : "Could not generate Maiyu's voice."
-        );
-    }
-};
+    };
 
     // --------------------------------
     // AUTOMATICALLY PLAY GEMINI TTS
@@ -524,63 +519,60 @@ const handleReplaySpeech = async () => {
             setIsMouthOpen(false);
             setMouthImage("mouth_neutral.png");
             setSpeechDuration(0);
-
             return;
         }
 
         const audio = new Audio(speechAudioUrl);
 
-        // Parse Maiyu's Devanagari response into spoken units.
         const speechUnits = parseDevanagari(chatReply).filter(
             (unit) => unit.type !== "other"
         );
 
-        // --------------------------------
-        // SELECT MOUTH IMAGE FROM TEXT
-        // --------------------------------
         let lastMouthSwitchTime = 0;
 
-const MOUTH_SWITCH_INTERVAL = 210; // milliseconds
+        const MOUTH_SWITCH_INTERVAL = 210;
 
-       const animateMouthFromText = () => {
-    if (!audio.duration || !Number.isFinite(audio.duration)) {
-        return;
-    }
+        const animateMouthFromText = () => {
+            if (
+                !audio.duration ||
+                !Number.isFinite(audio.duration)
+            ) {
+                return;
+            }
 
-    if (speechUnits.length === 0) {
-        setMouthImage("mouth_neutral.png");
-        return;
-    }
+            if (speechUnits.length === 0) {
+                setMouthImage("mouth_neutral.png");
+                return;
+            }
 
-    const currentTime = performance.now();
+            const currentTime = performance.now();
 
-    // Prevent mouth images from changing too quickly.
-    if (
-        currentTime - lastMouthSwitchTime <
-        MOUTH_SWITCH_INTERVAL
-    ) {
-        return;
-    }
+            if (
+                currentTime - lastMouthSwitchTime <
+                MOUTH_SWITCH_INTERVAL
+            ) {
+                return;
+            }
 
-    lastMouthSwitchTime = currentTime;
+            lastMouthSwitchTime = currentTime;
 
-    const progress = Math.min(
-        audio.currentTime / audio.duration,
-        0.999
-    );
+            const progress = Math.min(
+                audio.currentTime / audio.duration,
+                0.999
+            );
 
-    const unitIndex = Math.floor(
-        progress * speechUnits.length
-    );
+            const unitIndex = Math.floor(
+                progress * speechUnits.length
+            );
 
-    const currentUnit = speechUnits[unitIndex];
+            const currentUnit = speechUnits[unitIndex];
 
-    setMouthImage(
-        currentUnit
-            ? getMouthImageForUnit(currentUnit)
-            : "mouth_neutral.png"
-    );
-};
+            setMouthImage(
+                currentUnit
+                    ? getMouthImageForUnit(currentUnit)
+                    : "mouth_neutral.png"
+            );
+        };
 
         speechAudioRef.current = audio;
 
@@ -627,11 +619,8 @@ const MOUTH_SWITCH_INTERVAL = 210; // milliseconds
         // --------------------------------
 
         const analyseAudio = () => {
-            // Update mouth image according to the current spoken unit.
             animateMouthFromText();
 
-            // Audio energy analysis is optional.
-            // Text-based mouth animation continues without it.
             if (analyser && samples) {
                 analyser.getByteTimeDomainData(samples);
 
@@ -648,10 +637,9 @@ const MOUTH_SWITCH_INTERVAL = 210; // milliseconds
 
                 const rms = Math.sqrt(sum / samples.length);
 
-                // Smooth audio energy to avoid rapid image flickering.
-                smoothedRms = smoothedRms * 0.72 + rms * 0.28;
+                smoothedRms =
+                    smoothedRms * 0.72 + rms * 0.28;
 
-                // Use separate thresholds for opening and closing.
                 const shouldOpen = mouthCurrentlyOpen
                     ? smoothedRms > 0.018
                     : smoothedRms > 0.035;
@@ -662,7 +650,6 @@ const MOUTH_SWITCH_INTERVAL = 210; // milliseconds
                 }
             }
 
-            // Continue the animation loop during playback.
             animationFrameId =
                 window.requestAnimationFrame(analyseAudio);
         };
@@ -673,7 +660,9 @@ const MOUTH_SWITCH_INTERVAL = 210; // milliseconds
 
         audio.onloadedmetadata = () => {
             setSpeechDuration(
-                Number.isFinite(audio.duration) ? audio.duration : 0
+                Number.isFinite(audio.duration)
+                    ? audio.duration
+                    : 0
             );
         };
 
@@ -691,7 +680,6 @@ const MOUTH_SWITCH_INTERVAL = 210; // milliseconds
 
             cancelAnimationFrame(animationFrameId);
 
-            // Run the mouth animation even without an analyser.
             animationFrameId =
                 window.requestAnimationFrame(analyseAudio);
         };
@@ -702,7 +690,6 @@ const MOUTH_SWITCH_INTERVAL = 210; // milliseconds
 
         audio.onpause = () => {
             setIsSpeaking(false);
-
             mouthCurrentlyOpen = false;
 
             setIsMouthOpen(false);
@@ -717,7 +704,6 @@ const MOUTH_SWITCH_INTERVAL = 210; // milliseconds
 
         audio.onended = () => {
             setIsSpeaking(false);
-
             mouthCurrentlyOpen = false;
 
             setIsMouthOpen(false);
@@ -734,9 +720,10 @@ const MOUTH_SWITCH_INTERVAL = 210; // milliseconds
 
         audio.onerror = () => {
             setIsSpeaking(false);
-
             setIsMouthOpen(false);
             setMouthImage("mouth_neutral.png");
+
+            cancelAnimationFrame(animationFrameId);
 
             setAudioStatus("Could not play Maiyu's voice.");
         };
@@ -746,10 +733,12 @@ const MOUTH_SWITCH_INTERVAL = 210; // milliseconds
         // --------------------------------
 
         audio.play().catch((error) => {
-            console.warn("Audio autoplay was blocked:", error);
+            console.warn(
+                "Audio autoplay was blocked:",
+                error
+            );
 
             setIsSpeaking(false);
-
             setIsMouthOpen(false);
             setMouthImage("mouth_neutral.png");
 
@@ -780,7 +769,10 @@ const MOUTH_SWITCH_INTERVAL = 210; // milliseconds
                 // Audio nodes may already be disconnected.
             }
 
-            if (audioContext && audioContext.state !== "closed") {
+            if (
+                audioContext &&
+                audioContext.state !== "closed"
+            ) {
                 void audioContext.close();
             }
 
@@ -803,7 +795,9 @@ const MOUTH_SWITCH_INTERVAL = 210; // milliseconds
                 recorder.stop();
             }
 
-            streamRef.current?.getTracks().forEach((track) => track.stop());
+            streamRef.current
+                ?.getTracks()
+                .forEach((track) => track.stop());
 
             if (audioUrlRef.current) {
                 URL.revokeObjectURL(audioUrlRef.current);
@@ -833,7 +827,6 @@ const MOUTH_SWITCH_INTERVAL = 210; // milliseconds
         chatReply,
         speechAudioUrl,
 
-        // Used by page.tsx for avatar animation.
         isSpeaking,
         isMouthOpen,
         mouthImage,
