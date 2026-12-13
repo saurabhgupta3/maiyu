@@ -1,5 +1,7 @@
+
 import { Request, Response, NextFunction } from "express";
 import { generateSpeech } from "../services/speech.service.js";
+import { isSupportedCharacter } from "../services/character.service.js";
 
 export const speechController = async (
     req: Request,
@@ -7,7 +9,7 @@ export const speechController = async (
     next: NextFunction,
 ): Promise<void> => {
     try {
-        const { text } = req.body;
+        const { text, character } = req.body;
 
         // Validate the text.
         if (typeof text !== "string" || !text.trim()) {
@@ -26,8 +28,17 @@ export const speechController = async (
             return;
         }
 
+        // Validate the character.
+        if (!isSupportedCharacter(character)) {
+            res.status(400).json({
+                success: false,
+                message: "Invalid character selection.",
+            });
+            return;
+        }
+
         // Generate speech using Gemini.
-        const audioBuffer = await generateSpeech(text.trim());
+        const audioBuffer = await generateSpeech(text.trim(), character);
 
         // Return the generated audio.
         res.setHeader("Content-Type", "audio/wav");
