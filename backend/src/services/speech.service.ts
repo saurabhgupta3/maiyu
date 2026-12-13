@@ -1,4 +1,6 @@
+
 import { GoogleGenAI } from "@google/genai";
+import type { CharacterId } from "./character.service.js";
 
 let aiClient: GoogleGenAI | undefined;
 
@@ -18,12 +20,16 @@ const getAiClient = (): GoogleGenAI => {
 
 export const generateSpeech = async (
     text: string,
+    character: CharacterId,
 ): Promise<Buffer> => {
     if (!text.trim()) {
         throw new Error("Text cannot be empty.");
     }
 
     const ai = getAiClient();
+
+    // Select the voice according to the character.
+    const voice = character === "male" ? "Achird" : "Kore";
 
     const interaction = await ai.interactions.create({
         model: "gemini-3.8-flash-tts",
@@ -53,7 +59,7 @@ export const generateSpeech = async (
         generation_config: {
             speech_config: [
                 {
-                    voice: "Achird",
+                    voice,
                 },
             ],
         },

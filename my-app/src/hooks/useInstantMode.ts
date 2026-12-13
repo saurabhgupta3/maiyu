@@ -5,8 +5,11 @@ import { useEffect, useRef, useState } from "react";
 import { parseDevanagari } from "@/lib/hindi-parser/parser";
 import { getMouthImageForUnit } from "@/lib/avatar/imageMap";
 import type { MouthImage } from "@/lib/avatar/imageMap";
+import type { CharacterId } from "../types/maiyu";
 
-export const useInstantMode = () => {
+export const useInstantMode = (
+    character: CharacterId
+) => {
     // --------------------------------
     // RECORDING STATES
     // --------------------------------
@@ -297,6 +300,7 @@ export const useInstantMode = () => {
                             },
                             body: JSON.stringify({
                                 text: reply,
+                                character,
                             }),
                         }
                     );
@@ -457,6 +461,7 @@ export const useInstantMode = () => {
                     },
                     body: JSON.stringify({
                         text: textToSpeak,
+                        character,
                     }),
                 }
             );

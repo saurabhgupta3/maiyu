@@ -7,16 +7,19 @@ import AvatarStage from "../components/maiyu/AvatarStage";
 import VoiceControls from "../components/maiyu/VoiceControls";
 import ModeSelector from "../components/maiyu/ModeSelector";
 import LiveAvatarStage from "../components/maiyu/LiveAvatarStage";
+import SecretUnlockModal from "../components/maiyu/SecretUnlockModal";
 
 import { useStudioMode } from "../hooks/useStudioMode";
 import { useInstantMode } from "../hooks/useInstantMode";
 import { useLiveAvatar } from "../hooks/useLiveAvatar";
 
-import type { ConversationMode } from "../types/maiyu";
+import type {
+    CharacterId,
+    ConversationMode,
+    UnlockedCharacter,
+} from "../types/maiyu";
 
 import { parseDevanagari } from "@/lib/hindi-parser/parser";
-
-type CharacterGender = "male" | "female";
 
 export default function Home() {
     const [message, setMessage] = useState("");
@@ -24,7 +27,13 @@ export default function Home() {
     const [imgSrc, setImgSrc] = useState("/person.png");
 
     const [selectedCharacter, setSelectedCharacter] =
-        useState<CharacterGender>("male");
+        useState<CharacterId>("male");
+
+    const [unlockedCharacters, setUnlockedCharacters] =
+        useState<UnlockedCharacter[]>([]);
+
+    const [isUnlockModalOpen, setIsUnlockModalOpen] =
+        useState(false);
 
     const [isInstantBlinking, setIsInstantBlinking] =
         useState(false);
@@ -38,18 +47,40 @@ export default function Home() {
     const activeGreetingFallbackRef =
         useRef<ReturnType<typeof setTimeout> | null>(null);
 
+    const headingRef = useRef<HTMLHeadingElement | null>(null);
+
+    const headingClickCountRef = useRef(0);
+
+    const headingClickResetTimerRef =
+        useRef<ReturnType<typeof setTimeout> | null>(null);
+
     const parsedText = parseDevanagari("किताब");
 
     // --------------------------------
     // AVATAR IMAGE HELPERS
     // --------------------------------
 
+    const getCharacterAssetFolder = (character: CharacterId) => {
+        if (character === "male") {
+            return "";
+        }
+
+        if (character === "female") {
+            return "/female";
+        }
+
+        const unlocked = unlockedCharacters.find(
+            (item) => item.id === character
+        );
+
+        return unlocked?.assetBasePath ?? "/female";
+    };
+
     const getCharacterImage = (
-        character: CharacterGender,
+        character: CharacterId,
         image: "person" | "blink" | "hi"
     ) => {
-        const folder =
-            character === "female" ? "/female" : "";
+        const folder = getCharacterAssetFolder(character);
 
         if (image === "person") {
             return `${folder}/person.png`;
@@ -63,19 +94,21 @@ export default function Home() {
     };
 
     const getCharacterMouthImage = (
-        character: CharacterGender,
+        character: CharacterId,
         mouthImage: string
     ) => {
-        // The female neutral portrait is her normal face.
+        const folder = getCharacterAssetFolder(character);
+
+        // Female neutral portrait is her normal face.
         if (
-            character === "female" &&
+            folder !== "" &&
             mouthImage === "mouth_neutral.png"
         ) {
-            return "/female/person.png";
+            return `${folder}/person.png`;
         }
 
-        if (character === "female") {
-            return `/female/mouths/${mouthImage}`;
+        if (folder !== "") {
+            return `${folder}/mouths/${mouthImage}`;
         }
 
         return `/${mouthImage}`;
@@ -123,7 +156,7 @@ export default function Home() {
         handleStopSpeech,
         handleReplaySpeech,
         handleChatReplyChange,
-    } = useInstantMode();
+    } = useInstantMode(selectedCharacter);
 
     // --------------------------------
     // LIVE MODE
@@ -262,17 +295,84 @@ export default function Home() {
     }, [
         selectedMode,
         selectedCharacter,
+        unlockedCharacters,
         instantIsSpeaking,
         instantMouthImage,
         isInstantBlinking,
     ]);
 
     // --------------------------------
+    // SECRET CHARACTER UNLOCK TRIGGER
+    // --------------------------------
+
+    const resetHeadingClicks = () => {
+        headingClickCountRef.current = 0;
+
+        if (headingClickResetTimerRef.current) {
+            clearTimeout(headingClickResetTimerRef.current);
+            headingClickResetTimerRef.current = null;
+        }
+    };
+
+    useEffect(() => {
+        if (selectedMode !== "instant") {
+            resetHeadingClicks();
+            return;
+        }
+
+        const handleDocumentMouseDown = (event: MouseEvent) => {
+            if (
+                headingRef.current &&
+                event.target instanceof Node &&
+                !headingRef.current.contains(event.target)
+            ) {
+                resetHeadingClicks();
+            }
+        };
+
+        document.addEventListener("mousedown", handleDocumentMouseDown);
+
+        return () => {
+            document.removeEventListener("mousedown", handleDocumentMouseDown);
+            resetHeadingClicks();
+        };
+    }, [selectedMode]);
+
+    const handleHeadingClick = () => {
+        if (headingClickResetTimerRef.current) {
+            clearTimeout(headingClickResetTimerRef.current);
+        }
+
+        const nextCount = headingClickCountRef.current + 1;
+
+        if (nextCount >= 3) {
+            resetHeadingClicks();
+            setIsUnlockModalOpen(true);
+            return;
+        }
+
+        headingClickCountRef.current = nextCount;
+        headingClickResetTimerRef.current = setTimeout(() => {
+            resetHeadingClicks();
+        }, 1500);
+    };
+
+    const handleCharacterUnlocked = (unlocked: UnlockedCharacter) => {
+        setUnlockedCharacters((prev) => {
+            if (prev.some((item) => item.id === unlocked.id)) {
+                return prev;
+            }
+
+            return [...prev, unlocked];
+        });
+    };
+
+    // --------------------------------
     // CHARACTER SWITCHING
     // --------------------------------
 
     const handleCharacterChange = (
-        character: CharacterGender
+        character: CharacterId
     ) => {
         if (selectedCharacter === character) {
             return;
@@ -366,10 +466,12 @@ export default function Home() {
         // Stop any previous browser greeting.
         window.speechSynthesis.cancel();
 
-        const character: CharacterGender =
+        const character: CharacterId =
             selectedMode === "instant"
                 ? selectedCharacter
                 : "male";
+
+        const isFemaleCharacter = character !== "male";
 
         const blinkImage = getCharacterImage(
             character,
@@ -397,7 +499,7 @@ export default function Home() {
             const voices = window.speechSynthesis.getVoices();
 
             const preferredVoicePattern =
-                character === "female"
+                isFemaleCharacter
                     ? /female|zira|samantha|susan|karen|victoria|aria|jenny/i
                     : /male|david|mark|daniel|alex|guy/i;
 
@@ -414,7 +516,7 @@ export default function Home() {
             }
 
             speech.rate = 0.85;
-            speech.pitch = character === "female" ? 1.05 : 0.9;
+            speech.pitch = isFemaleCharacter ? 1.05 : 0.9;
             speech.volume = 1;
 
             const resetGreeting = () => {
@@ -550,7 +652,11 @@ export default function Home() {
 
             {selectedMode === "instant" && (
                 <div className="w-full max-w-md space-y-3">
-                    <h2 className="text-center text-lg font-semibold">
+                    <h2
+                        ref={headingRef}
+                        onClick={handleHeadingClick}
+                        className="text-center text-lg font-semibold"
+                    >
                         Choose your Maiyu
                     </h2>
 
@@ -616,6 +722,41 @@ export default function Home() {
                                 </span>
                             )}
                         </button>
+
+                        {unlockedCharacters.map((character) => {
+                            const isSelected =
+                                selectedCharacter === character.id;
+
+                            return (
+                                <button
+                                    key={character.id}
+                                    type="button"
+                                    onClick={() =>
+                                        handleCharacterChange(character.id)
+                                    }
+                                    aria-pressed={isSelected}
+                                    className={`rounded-xl border p-4 text-center transition ${
+                                        isSelected
+                                            ? "border-green-600 bg-green-50 ring-2 ring-green-600"
+                                            : "border-gray-300 bg-white hover:border-gray-500"
+                                    }`}
+                                >
+                                    <span className="block text-lg font-semibold text-gray-900">
+                                        {character.name}
+                                    </span>
+
+                                    <span className="mt-1 block text-xs text-gray-600">
+                                        {character.subtitle}
+                                    </span>
+
+                                    {isSelected && (
+                                        <span className="mt-2 block text-xs font-semibold text-green-700">
+                                            Selected
+                                        </span>
+                                    )}
+                                </button>
+                            );
+                        })}
                     </div>
                 </div>
             )}
@@ -709,6 +850,13 @@ export default function Home() {
                     onStartRecording={startStudioRecording}
                     onStopRecording={stopStudioRecording}
                     onReplayResponseAudio={() => {}}
+                />
+            )}
+
+            {isUnlockModalOpen && (
+                <SecretUnlockModal
+                    onClose={() => setIsUnlockModalOpen(false)}
+                    onUnlock={handleCharacterUnlocked}
                 />
             )}
         </main>
