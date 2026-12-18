@@ -586,11 +586,11 @@ export default function Home() {
                 Maiyu — AI Talker
             </h1>
 
-            <pre className="max-w-full overflow-x-auto rounded-lg bg-gray-900 p-4 text-sm text-white">
+            {/* <pre className="max-w-full overflow-x-auto rounded-lg bg-gray-900 p-4 text-sm text-white">
                 {JSON.stringify(parsedText, null, 2)}
-            </pre>
+            </pre> */}
 
-            <div className="w-full max-w-3xl space-y-5">
+            {/* <div className="w-full max-w-3xl space-y-5">
                 {testResults.map((item) => (
                     <div
                         key={item.word}
@@ -627,7 +627,7 @@ export default function Home() {
                         </pre>
                     </div>
                 ))}
-            </div>
+            </div> */}
 
             <p className="max-w-xl text-center text-xl">
                 Talk naturally with Maiyu, an interactive AI talker.
