@@ -11,13 +11,13 @@
       "icon": "./assets/expo.icon"
     },
     "android": {
-  "package": "online.maiyu.mobile",
-  "adaptiveIcon": {
-    "backgroundColor": "#050A24",
-    "foregroundImage": "./assets/images/android-icon-foreground.png"
-  },
-  "predictiveBackGestureEnabled": false
-},
+      "package": "online.maiyu.mobile",
+      "adaptiveIcon": {
+        "backgroundColor": "#050A24",
+        "foregroundImage": "./assets/images/android-icon-foreground.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
     "web": {
       "output": "static",
       "favicon": "./assets/images/favicon.png"
@@ -25,13 +25,21 @@
     "plugins": [
       "expo-router",
       [
-  "expo-splash-screen",
-  {
-    "backgroundColor": "#000000",
-    "image": "./assets/images/splash-icon.png",
-    "imageWidth": 220
-  }
-]
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#000000",
+          "image": "./assets/images/splash-icon.png",
+          "imageWidth": 220
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Allow Maiyu to access your microphone so you can talk with Maiyu.",
+          "recordAudioAndroid": true
+        }
+      ],
+      "expo-video"
     ],
     "experiments": {
       "typedRoutes": true,

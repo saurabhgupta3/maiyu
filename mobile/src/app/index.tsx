@@ -1,32 +1,71 @@
-
 import { useEffect, useRef, useState } from "react";
 import {
   Animated,
   Easing,
-  View,
-  Text,
-  StyleSheet,
-  Pressable,
   Image,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import * as Speech from "expo-speech";
 
-const PERSON_IMAGE = require("../../assets/images/person.png");
-const PERSON_BLINK_IMAGE = require("../../assets/images/person_blink.png");
-const PERSON_HI_IMAGE = require("../../assets/images/person_hi.png");
+import AvatarStage from "@/components/maiyu/AvatarStage";
+import LiveAvatarStage from "@/components/maiyu/LiveAvatarStage";
+import ModeSelector from "@/components/maiyu/ModeSelector";
+import SecretUnlockModal from "@/components/maiyu/SecretUnlockModal";
+import VoiceControls from "@/components/maiyu/VoiceControls";
+import { useInstantMode } from "@/hooks/useInstantMode";
+import { useLiveAvatar } from "@/hooks/useLiveAvatar";
+import { useStudioMode } from "@/hooks/useStudioMode";
+import { getApiBaseUrl } from "@/lib/api/voicePipeline";
+import {
+  getCharacterMouthSource,
+  getCharacterPoseSource,
+  type CharacterPose,
+} from "@/lib/avatar/avatarAssets";
+import type {
+  CharacterId,
+  ConversationMode,
+  UnlockedCharacter,
+} from "@/types/maiyu";
+
 const MAIYU_LOGO = require("../../assets/images/splash-icon.png");
 
 export default function HomeScreen() {
   const [message, setMessage] = useState("");
-  const [active, setActive] = useState(false);
-  const [image, setImage] = useState<"normal" | "blink" | "hi">("normal");
+  const [selectedCharacter, setSelectedCharacter] =
+    useState<CharacterId>("male");
+  const [unlockedCharacters, setUnlockedCharacters] = useState<
+    UnlockedCharacter[]
+  >([]);
+  const [isUnlockModalOpen, setIsUnlockModalOpen] = useState(false);
+  const [isInstantBlinking, setIsInstantBlinking] = useState(false);
+  const [selectedMode, setSelectedMode] =
+    useState<ConversationMode>("instant");
+  const [greetingPose, setGreetingPose] = useState<CharacterPose | null>(null);
 
   // Opening animation
   const [showIntro, setShowIntro] = useState(true);
-
   const introOpacity = useRef(new Animated.Value(0)).current;
   const introScale = useRef(new Animated.Value(0.85)).current;
   const progress = useRef(new Animated.Value(0)).current;
+
+  const activeGreetingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+  const activeGreetingFallbackRef = useRef<ReturnType<
+    typeof setTimeout
+  > | null>(null);
+  const headingTapCountRef = useRef(0);
+  const headingTapResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+  const skipNextOutsideResetRef = useRef(false);
 
   useEffect(() => {
     const logoAnimation = Animated.parallel([
@@ -69,52 +108,370 @@ export default function HomeScreen() {
     outputRange: ["0%", "100%"],
   });
 
-  const handleClick = async () => {
-    try {
-      const response = await fetch(
-        `${process.env.EXPO_PUBLIC_API_URL}/api/msg`,
-      );
+  // --------------------------------
+  // STUDIO MODE
+  // --------------------------------
 
-      if (!response.ok) {
-        throw new Error("API request failed");
+  const {
+    isRecording: studioIsRecording,
+    isStartingRecording: studioIsStartingRecording,
+    isProcessingAudio: studioIsProcessingAudio,
+    audioStatus: studioAudioStatus,
+    recordedAudioUrl: studioRecordedAudioUrl,
+    isPlayingRecording: studioIsPlayingRecording,
+    transcript: studioTranscript,
+    chatReply: studioChatReply,
+    avatarVideoUrl,
+    handleStartRecording: startStudioRecording,
+    handleStopRecording: stopStudioRecording,
+    handleTogglePlayRecording: toggleStudioPlayRecording,
+    handleCancelVideo,
+  } = useStudioMode(() => {
+    setGreetingPose(null);
+  });
+
+  // --------------------------------
+  // INSTANT MODE
+  // --------------------------------
+
+  const {
+    isRecording: instantIsRecording,
+    isStartingRecording: instantIsStartingRecording,
+    isProcessingAudio: instantIsProcessingAudio,
+    audioStatus: instantAudioStatus,
+    recordedAudioUrl: instantRecordedAudioUrl,
+    isPlayingRecording: instantIsPlayingRecording,
+    transcript: instantTranscript,
+    chatReply: instantChatReply,
+    speechAudioUrl,
+    isSpeaking: instantIsSpeaking,
+    mouthImage: instantMouthImage,
+    speechDuration: instantSpeechDuration,
+    handleStartRecording: startInstantRecording,
+    handleStopRecording: stopInstantRecording,
+    handleTogglePlayRecording: toggleInstantPlayRecording,
+    handleStopSpeech,
+    handleReplaySpeech,
+    handleChatReplyChange,
+  } = useInstantMode(selectedCharacter);
+
+  // --------------------------------
+  // LIVE MODE
+  // --------------------------------
+
+  const {
+    sessionToken: liveSessionToken,
+    sessionState: liveSessionState,
+    isStreamReady: liveIsStreamReady,
+    isLoading: liveIsLoading,
+    error: liveError,
+    handleStartSession: startLiveSession,
+    handleStopSession: stopLiveSession,
+    handleLiveEvent,
+  } = useLiveAvatar();
+
+  // --------------------------------
+  // INSTANT AVATAR BLINK ANIMATION
+  // --------------------------------
+
+  useEffect(() => {
+    if (selectedMode !== "instant" || !instantIsSpeaking) {
+      return;
+    }
+
+    const blinkTimers: ReturnType<typeof setTimeout>[] = [];
+    let fallbackBlinkInterval: ReturnType<typeof setInterval> | undefined;
+
+    const blinkAt = (delay: number) => {
+      const timer = setTimeout(() => {
+        setIsInstantBlinking(true);
+
+        const closeEyesTimer = setTimeout(() => {
+          setIsInstantBlinking(false);
+        }, 160);
+
+        blinkTimers.push(closeEyesTimer);
+      }, Math.max(0, delay));
+
+      blinkTimers.push(timer);
+    };
+
+    const reply = instantChatReply.trim();
+    const sentenceEndings = reply
+      ? Array.from(reply.matchAll(/[.!?।॥]+(?=\s|$)/g))
+      : [];
+
+    if (instantSpeechDuration > 0 && sentenceEndings.length > 0) {
+      sentenceEndings.forEach((match) => {
+        const characterPosition = (match.index ?? 0) + match[0].length;
+        const estimatedTime =
+          (characterPosition / reply.length) * instantSpeechDuration;
+
+        if (
+          estimatedTime > 0.35 &&
+          estimatedTime < instantSpeechDuration - 0.15
+        ) {
+          blinkAt(estimatedTime * 1000);
+        }
+      });
+    } else {
+      fallbackBlinkInterval = setInterval(() => {
+        setIsInstantBlinking(true);
+
+        const closeEyesTimer = setTimeout(() => {
+          setIsInstantBlinking(false);
+        }, 160);
+
+        blinkTimers.push(closeEyesTimer);
+      }, 5000);
+    }
+
+    return () => {
+      blinkTimers.forEach(clearTimeout);
+      if (fallbackBlinkInterval) {
+        clearInterval(fallbackBlinkInterval);
+      }
+      setIsInstantBlinking(false);
+    };
+  }, [
+    selectedMode,
+    selectedCharacter,
+    instantIsSpeaking,
+    instantChatReply,
+    instantSpeechDuration,
+  ]);
+
+  // --------------------------------
+  // SECRET CHARACTER UNLOCK TRIGGER
+  // --------------------------------
+
+  const resetHeadingTaps = () => {
+    headingTapCountRef.current = 0;
+
+    if (headingTapResetTimerRef.current) {
+      clearTimeout(headingTapResetTimerRef.current);
+      headingTapResetTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    if (selectedMode !== "instant") {
+      resetHeadingTaps();
+    }
+
+    return () => {
+      resetHeadingTaps();
+    };
+  }, [selectedMode]);
+
+  const handleHeadingPress = () => {
+    skipNextOutsideResetRef.current = true;
+
+    if (headingTapResetTimerRef.current) {
+      clearTimeout(headingTapResetTimerRef.current);
+    }
+
+    const nextCount = headingTapCountRef.current + 1;
+
+    if (nextCount >= 3) {
+      resetHeadingTaps();
+      setIsUnlockModalOpen(true);
+      return;
+    }
+
+    headingTapCountRef.current = nextCount;
+    headingTapResetTimerRef.current = setTimeout(() => {
+      resetHeadingTaps();
+    }, 1500);
+  };
+
+  const handleOutsideTouch = () => {
+    if (skipNextOutsideResetRef.current) {
+      skipNextOutsideResetRef.current = false;
+      return;
+    }
+
+    if (headingTapCountRef.current > 0) {
+      resetHeadingTaps();
+    }
+  };
+
+  const handleCharacterUnlocked = (unlocked: UnlockedCharacter) => {
+    setUnlockedCharacters((prev) => {
+      if (prev.some((item) => item.id === unlocked.id)) {
+        return prev;
       }
 
-      const data = await response.json();
+      return [...prev, unlocked];
+    });
+  };
+
+  // --------------------------------
+  // CHARACTER & MODE SWITCHING
+  // --------------------------------
+
+  const handleCharacterChange = (character: CharacterId) => {
+    resetHeadingTaps();
+
+    if (selectedCharacter === character) {
+      return;
+    }
+
+    setIsInstantBlinking(false);
+    setGreetingPose(null);
+    setSelectedCharacter(character);
+  };
+
+  const isModeBusy =
+    studioIsRecording ||
+    studioIsStartingRecording ||
+    studioIsProcessingAudio ||
+    instantIsRecording ||
+    instantIsStartingRecording ||
+    instantIsProcessingAudio ||
+    liveIsLoading;
+
+  const handleModeChange = (mode: ConversationMode) => {
+    resetHeadingTaps();
+
+    if (isModeBusy) {
+      return;
+    }
+
+    if (selectedMode === "studio" && avatarVideoUrl) {
+      handleCancelVideo();
+    }
+
+    if (selectedMode === "instant") {
+      handleStopSpeech();
+    }
+
+    if (
+      selectedMode === "live" &&
+      (liveIsStreamReady || liveSessionToken !== "")
+    ) {
+      void stopLiveSession();
+    }
+
+    setIsInstantBlinking(false);
+    setGreetingPose(null);
+    setSelectedMode(mode);
+  };
+
+  // --------------------------------
+  // EXISTING MESSAGE ENDPOINT
+  // --------------------------------
+
+  const handleClick = async () => {
+    resetHeadingTaps();
+
+    try {
+      const baseUrl = getApiBaseUrl();
+      const response = await fetch(`${baseUrl}/api/msg`);
+      const data = await response.json().catch(() => null);
+
+      if (!response.ok) {
+        throw new Error(data?.message || "API request failed.");
+      }
+
       setMessage(data.message);
     } catch {
       setMessage("Something went wrong.");
     }
   };
 
+  // --------------------------------
+  // ACTIVE BUTTON
+  // --------------------------------
+
   const handleActiveClick = () => {
-    if (active) {
-      return;
+    resetHeadingTaps();
+
+    if (activeGreetingTimerRef.current) {
+      clearTimeout(activeGreetingTimerRef.current);
     }
 
-    setActive(true);
+    if (activeGreetingFallbackRef.current) {
+      clearTimeout(activeGreetingFallbackRef.current);
+    }
+
     Speech.stop();
 
-    // Normal → Blink
-    setImage("blink");
+    const character: CharacterId =
+      selectedMode === "instant" ? selectedCharacter : "male";
+    const isFemaleCharacter = character !== "male";
 
-    setTimeout(() => {
-      // Blink → Hi
-      setImage("hi");
+    setIsInstantBlinking(false);
+    setGreetingPose("blink");
+
+    activeGreetingTimerRef.current = setTimeout(() => {
+      setGreetingPose("hi");
+
+      const resetGreeting = () => {
+        if (activeGreetingFallbackRef.current) {
+          clearTimeout(activeGreetingFallbackRef.current);
+          activeGreetingFallbackRef.current = null;
+        }
+        setGreetingPose(null);
+      };
 
       Speech.speak("Hi", {
         language: "en-US",
         rate: 0.85,
-        pitch: 0.9,
+        pitch: isFemaleCharacter ? 1.05 : 0.9,
         volume: 1,
+        onDone: resetGreeting,
+        onStopped: resetGreeting,
+        onError: resetGreeting,
       });
 
-      setTimeout(() => {
-        // Hi → Normal
-        setImage("normal");
-        setActive(false);
-      }, 700);
-    }, 220);
+      activeGreetingFallbackRef.current = setTimeout(resetGreeting, 2500);
+    }, 200);
   };
+
+  useEffect(() => {
+    return () => {
+      if (activeGreetingTimerRef.current) {
+        clearTimeout(activeGreetingTimerRef.current);
+      }
+
+      if (activeGreetingFallbackRef.current) {
+        clearTimeout(activeGreetingFallbackRef.current);
+      }
+
+      Speech.stop();
+    };
+  }, []);
+
+  // Derive current avatar frame cleanly during render
+  const effectiveBlinking =
+    selectedMode === "instant" && instantIsSpeaking && isInstantBlinking;
+
+  const avatarImageSource = greetingPose
+    ? getCharacterPoseSource(
+        selectedMode === "instant" ? selectedCharacter : "male",
+        greetingPose,
+        unlockedCharacters,
+      )
+    : selectedMode !== "instant"
+      ? getCharacterPoseSource("male", "person", unlockedCharacters)
+      : !instantIsSpeaking
+        ? getCharacterPoseSource(
+            selectedCharacter,
+            "person",
+            unlockedCharacters,
+          )
+        : effectiveBlinking
+          ? getCharacterPoseSource(
+              selectedCharacter,
+              "blink",
+              unlockedCharacters,
+            )
+          : getCharacterMouthSource(
+              selectedCharacter,
+              instantMouthImage,
+              unlockedCharacters,
+            );
 
   // Branded opening screen
   if (showIntro) {
@@ -139,101 +496,247 @@ export default function HomeScreen() {
 
         <View style={styles.progressTrack}>
           <Animated.View
-            style={[
-              styles.progressFill,
-              { width: progressWidth },
-            ]}
+            style={[styles.progressFill, { width: progressWidth }]}
           />
         </View>
 
-        <Text style={styles.loadingHint}>
-          Getting things ready
-        </Text>
+        <Text style={styles.loadingHint}>Getting things ready</Text>
       </View>
     );
   }
 
-  // Existing Maiyu home screen
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Maiyu — AI Talker</Text>
-
-      <Text style={styles.subtitle}>
-        Talk naturally with Maiyu, an interactive AI talker.
-      </Text>
-
-      <Pressable
-        style={({ pressed }) => [
-          styles.button,
-          pressed && styles.buttonPressed,
-        ]}
-        onPress={handleClick}
+    <SafeAreaView style={styles.safeArea}>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
-        <Text style={styles.buttonText}>How to use</Text>
-      </Pressable>
+        <ScrollView
+          style={styles.scrollView}
+          contentContainerStyle={styles.container}
+          keyboardShouldPersistTaps="handled"
+          onTouchStart={handleOutsideTouch}
+        >
+          <Text style={styles.title}>Maiyu — AI Talker</Text>
 
-      <View style={styles.imageContainer}>
-        <Image
-          source={PERSON_IMAGE}
-          style={[
-            styles.person,
-            image !== "normal" && styles.hidden,
-          ]}
+          <Text style={styles.subtitle}>
+            Talk naturally with Maiyu, an interactive AI talker.
+          </Text>
+
+          {/* MODE SELECTOR */}
+          <ModeSelector
+            selectedMode={selectedMode}
+            onModeChange={handleModeChange}
+            disabled={isModeBusy}
+          />
+
+          <Pressable
+            style={({ pressed }) => [
+              styles.button,
+              pressed && styles.buttonPressed,
+            ]}
+            onPress={handleClick}
+          >
+            <Text style={styles.buttonText}>How to use</Text>
+          </Pressable>
+
+          {/* CHARACTER SELECTOR */}
+          {selectedMode === "instant" && (
+            <View style={styles.characterSection}>
+              <Text
+                onPress={handleHeadingPress}
+                suppressHighlighting
+                style={styles.characterHeading}
+              >
+                Choose your Maiyu
+              </Text>
+
+              <View style={styles.characterGrid}>
+                {/* MALE */}
+                <Pressable
+                  onPress={() => handleCharacterChange("male")}
+                  accessibilityRole="button"
+                  accessibilityState={{
+                    selected: selectedCharacter === "male",
+                  }}
+                  style={[
+                    styles.characterCard,
+                    selectedCharacter === "male"
+                      ? styles.characterCardSelected
+                      : styles.characterCardDefault,
+                  ]}
+                >
+                  <Text style={styles.characterName}>Male</Text>
+                  <Text style={styles.characterSubtitle}>Original Maiyu</Text>
+                  {selectedCharacter === "male" && (
+                    <Text style={styles.characterSelected}>Selected</Text>
+                  )}
+                </Pressable>
+
+                {/* FEMALE */}
+                <Pressable
+                  onPress={() => handleCharacterChange("female")}
+                  accessibilityRole="button"
+                  accessibilityState={{
+                    selected: selectedCharacter === "female",
+                  }}
+                  style={[
+                    styles.characterCard,
+                    selectedCharacter === "female"
+                      ? styles.characterCardSelected
+                      : styles.characterCardDefault,
+                  ]}
+                >
+                  <Text style={styles.characterName}>Female</Text>
+                  <Text style={styles.characterSubtitle}>New Maiyu</Text>
+                  {selectedCharacter === "female" && (
+                    <Text style={styles.characterSelected}>Selected</Text>
+                  )}
+                </Pressable>
+
+                {unlockedCharacters.map((character) => {
+                  const isSelected = selectedCharacter === character.id;
+
+                  return (
+                    <Pressable
+                      key={character.id}
+                      onPress={() => handleCharacterChange(character.id)}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: isSelected }}
+                      style={[
+                        styles.characterCard,
+                        isSelected
+                          ? styles.characterCardSelected
+                          : styles.characterCardDefault,
+                      ]}
+                    >
+                      <Text style={styles.characterName}>{character.name}</Text>
+                      <Text style={styles.characterSubtitle}>
+                        {character.subtitle}
+                      </Text>
+                      {isSelected && (
+                        <Text style={styles.characterSelected}>Selected</Text>
+                      )}
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          )}
+
+          {/* SHARED AVATAR DISPLAY */}
+          {selectedMode !== "live" && (
+            <AvatarStage
+              imageSource={avatarImageSource}
+              avatarVideoUrl={selectedMode === "studio" ? avatarVideoUrl : ""}
+              onCancelVideo={handleCancelVideo}
+            />
+          )}
+
+          {/* ACTIVE BUTTON */}
+          <Pressable
+            style={({ pressed }) => [
+              styles.button,
+              greetingPose !== null && styles.buttonDisabled,
+              pressed && styles.buttonPressed,
+            ]}
+            onPress={handleActiveClick}
+            disabled={greetingPose !== null}
+          >
+            <Text style={styles.buttonText}>
+              {greetingPose !== null ? "Active..." : "Active"}
+            </Text>
+          </Pressable>
+
+          {message !== "" && <Text style={styles.message}>{message}</Text>}
+
+          {/* INSTANT MODE */}
+          {selectedMode === "instant" && (
+            <VoiceControls
+              isRecording={instantIsRecording}
+              isStartingRecording={instantIsStartingRecording}
+              isProcessingAudio={instantIsProcessingAudio}
+              audioStatus={instantAudioStatus}
+              recordedAudioUrl={instantRecordedAudioUrl}
+              isPlayingRecording={instantIsPlayingRecording}
+              transcript={instantTranscript}
+              chatReply={instantChatReply}
+              responseAudioUrl={speechAudioUrl}
+              isSpeaking={instantIsSpeaking}
+              onStartRecording={startInstantRecording}
+              onStopRecording={stopInstantRecording}
+              onTogglePlayRecording={toggleInstantPlayRecording}
+              onReplayResponseAudio={handleReplaySpeech}
+              onChatReplyChange={handleChatReplyChange}
+            />
+          )}
+
+          {/* LIVE MODE */}
+          {selectedMode === "live" && (
+            <LiveAvatarStage
+              sessionToken={liveSessionToken}
+              sessionState={liveSessionState}
+              isStreamReady={liveIsStreamReady}
+              isLoading={liveIsLoading}
+              error={liveError}
+              onStartSession={startLiveSession}
+              onStopSession={stopLiveSession}
+              onLiveEvent={handleLiveEvent}
+            />
+          )}
+
+          {/* STUDIO MODE */}
+          {selectedMode === "studio" && (
+            <VoiceControls
+              isRecording={studioIsRecording}
+              isStartingRecording={studioIsStartingRecording}
+              isProcessingAudio={studioIsProcessingAudio}
+              audioStatus={studioAudioStatus}
+              recordedAudioUrl={studioRecordedAudioUrl}
+              isPlayingRecording={studioIsPlayingRecording}
+              transcript={studioTranscript}
+              chatReply={studioChatReply}
+              onStartRecording={startStudioRecording}
+              onStopRecording={stopStudioRecording}
+              onTogglePlayRecording={toggleStudioPlayRecording}
+              onReplayResponseAudio={() => {}}
+            />
+          )}
+        </ScrollView>
+
+        <SecretUnlockModal
+          visible={isUnlockModalOpen}
+          onClose={() => setIsUnlockModalOpen(false)}
+          onUnlock={handleCharacterUnlocked}
         />
-
-        <Image
-          source={PERSON_BLINK_IMAGE}
-          style={[
-            styles.person,
-            image !== "blink" && styles.hidden,
-          ]}
-        />
-
-        <Image
-          source={PERSON_HI_IMAGE}
-          style={[
-            styles.person,
-            image !== "hi" && styles.hidden,
-          ]}
-        />
-      </View>
-
-      <Pressable
-        style={({ pressed }) => [
-          styles.button,
-          active && styles.buttonDisabled,
-          pressed && styles.buttonPressed,
-        ]}
-        onPress={handleActiveClick}
-        disabled={active}
-      >
-        <Text style={styles.buttonText}>
-          {active ? "Active..." : "Active"}
-        </Text>
-      </Pressable>
-
-      {message !== "" && (
-        <Text style={styles.message}>{message}</Text>
-      )}
-    </View>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  flex: {
+    flex: 1,
+  },
+  safeArea: {
+    flex: 1,
+    backgroundColor: "#FFFFFF",
+  },
+  scrollView: {
+    flex: 1,
+  },
   introContainer: {
-  flex: 1,
-  justifyContent: "center",
-  alignItems: "center",
-  backgroundColor: "#000000",
-  paddingHorizontal: 24,
-},
-
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    backgroundColor: "#000000",
+    paddingHorizontal: 24,
+  },
   introLogo: {
     width: 155,
     height: 155,
     marginBottom: 28,
   },
-
   startingText: {
     fontSize: 18,
     fontWeight: "600",
@@ -241,11 +744,9 @@ const styles = StyleSheet.create({
     marginBottom: 18,
     letterSpacing: 0.3,
   },
-
   ellipsis: {
     color: "#0284C7",
   },
-
   progressTrack: {
     width: 220,
     height: 5,
@@ -253,91 +754,110 @@ const styles = StyleSheet.create({
     backgroundColor: "#DCEFFB",
     overflow: "hidden",
   },
-
   progressFill: {
     height: "100%",
     backgroundColor: "#0284C7",
     borderRadius: 999,
   },
-
   loadingHint: {
     marginTop: 12,
     fontSize: 13,
     color: "#64748B",
   },
-
   container: {
-    flex: 1,
     alignItems: "center",
     backgroundColor: "#FFFFFF",
-    paddingHorizontal: 20,
-    paddingTop: 50,
+    paddingHorizontal: 16,
+    paddingTop: 24,
     paddingBottom: 40,
+    gap: 20,
   },
-
   title: {
-    fontSize: 34,
+    fontSize: 28,
     fontWeight: "bold",
     textAlign: "center",
-    marginBottom: 14,
+    color: "#111827",
   },
-
   subtitle: {
     fontSize: 18,
     textAlign: "center",
-    lineHeight: 28,
+    lineHeight: 26,
     maxWidth: 380,
-    marginBottom: 25,
+    color: "#1F2937",
   },
-
   button: {
     backgroundColor: "#22C55E",
     borderWidth: 1,
     borderColor: "#22C55E",
     borderRadius: 8,
-    paddingHorizontal: 22,
-    paddingVertical: 12,
-    marginBottom: 30,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
   },
-
   buttonPressed: {
     opacity: 0.7,
   },
-
   buttonDisabled: {
     opacity: 0.6,
   },
-
   buttonText: {
     color: "#A855F7",
-    fontSize: 17,
+    fontSize: 16,
     fontWeight: "bold",
   },
-
-  imageContainer: {
+  characterSection: {
     width: "100%",
-    maxWidth: 360,
-    aspectRatio: 1,
-    marginBottom: 30,
-    position: "relative",
+    maxWidth: 448,
+    gap: 12,
   },
-
-  person: {
-    position: "absolute",
-    width: "100%",
-    height: "100%",
-    resizeMode: "contain",
+  characterHeading: {
+    textAlign: "center",
+    fontSize: 18,
+    fontWeight: "600",
+    color: "#111827",
   },
-
-  hidden: {
-    opacity: 0,
+  characterGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    gap: 12,
   },
-
+  characterCard: {
+    width: "48%",
+    borderRadius: 12,
+    borderWidth: 1,
+    padding: 16,
+    alignItems: "center",
+  },
+  characterCardDefault: {
+    borderColor: "#D1D5DB",
+    backgroundColor: "#FFFFFF",
+  },
+  characterCardSelected: {
+    borderColor: "#16A34A",
+    backgroundColor: "#F0FDF4",
+    borderWidth: 2,
+  },
+  characterName: {
+    fontSize: 18,
+    fontWeight: "600",
+    color: "#111827",
+  },
+  characterSubtitle: {
+    marginTop: 4,
+    fontSize: 12,
+    color: "#4B5563",
+  },
+  characterSelected: {
+    marginTop: 8,
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#15803D",
+  },
   message: {
     fontSize: 18,
     textAlign: "center",
-    lineHeight: 27,
+    lineHeight: 26,
     maxWidth: 380,
-    marginTop: 5,
+    color: "#111827",
   },
 });
