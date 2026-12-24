@@ -1,4 +1,4 @@
-export type ConversationMode = "instant" | "live" | "studio";
+export type ConversationMode = "instant" | "studio";
 
 export type CharacterId = "male" | "female" | (string & {});
 

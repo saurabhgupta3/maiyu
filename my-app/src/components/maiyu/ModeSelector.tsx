@@ -21,12 +21,6 @@ const modes: {
         speed: "Fastest",
     },
     {
-        id: "live",
-        title: "Live",
-        description: "Real-time conversation with an animated avatar.",
-        speed: "Real-time",
-    },
-    {
         id: "studio",
         title: "Studio",
         description: "High-quality generated talking videos.",
@@ -45,7 +39,7 @@ const ModeSelector = ({
                 Choose your experience
             </h2>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {modes.map((mode) => {
                     const isSelected = selectedMode === mode.id;
 

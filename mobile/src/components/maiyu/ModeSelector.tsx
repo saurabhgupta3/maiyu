@@ -20,12 +20,6 @@ const MODES: {
     speed: "Fastest",
   },
   {
-    id: "live",
-    title: "Live",
-    description: "Real-time conversation with an animated avatar.",
-    speed: "Real-time",
-  },
-  {
     id: "studio",
     title: "Studio",
     description: "High-quality generated talking videos.",

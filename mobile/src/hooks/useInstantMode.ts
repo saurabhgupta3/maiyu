@@ -46,6 +46,11 @@ export const useInstantMode = (character: CharacterId) => {
   const webSpeechObjectUrlRef = useRef<string | null>(null);
   const lastMouthSwitchTimeRef = useRef(0);
   const wasPlayingRef = useRef(false);
+  const characterRef = useRef<CharacterId>(character);
+
+  useEffect(() => {
+    characterRef.current = character;
+  }, [character]);
 
   const cleanupSpeechFile = () => {
     if (cachedSpeechFileRef.current) {
@@ -120,7 +125,7 @@ export const useInstantMode = (character: CharacterId) => {
       },
       body: JSON.stringify({
         text,
-        character,
+        character: characterRef.current,
       }),
     });
 

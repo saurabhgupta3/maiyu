@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import {
   Animated,
   Easing,
-  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -15,17 +14,16 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import * as Speech from "expo-speech";
 
 import AvatarStage from "@/components/maiyu/AvatarStage";
-import LiveAvatarStage from "@/components/maiyu/LiveAvatarStage";
 import ModeSelector from "@/components/maiyu/ModeSelector";
 import SecretUnlockModal from "@/components/maiyu/SecretUnlockModal";
 import VoiceControls from "@/components/maiyu/VoiceControls";
 import { useInstantMode } from "@/hooks/useInstantMode";
-import { useLiveAvatar } from "@/hooks/useLiveAvatar";
 import { useStudioMode } from "@/hooks/useStudioMode";
 import { getApiBaseUrl } from "@/lib/api/voicePipeline";
 import {
-  getCharacterMouthSource,
-  getCharacterPoseSource,
+  getCharacterAssetKey,
+  getCharacterFrames,
+  type AvatarFrameKey,
   type CharacterPose,
 } from "@/lib/avatar/avatarAssets";
 import type {
@@ -35,6 +33,35 @@ import type {
 } from "@/types/maiyu";
 
 const MAIYU_LOGO = require("../../assets/images/splash-icon.png");
+
+const FEMALE_VOICE_PATTERN =
+  /\bfemale\b|sfg|tpf|tpc|iob|iog|gba|gbc|aua|auc|ena|ene|zira|samantha|susan|karen|victoria|aria|jenny|tessa|moira|martha|veena|kate|serena|catherine|allison|ava|nicky/i;
+
+const MALE_VOICE_PATTERN =
+  /\bmale\b|tpd|iom|iol|gbd|rjs|aub|aud|enc|end|david|mark|daniel|alex|guy|aaron|arthur|oliver|rishi|fred|gordon|ryan|liam|george|james/i;
+
+function pickGreetingVoice(
+  voices: Speech.Voice[],
+  isFemale: boolean,
+): Speech.Voice | undefined {
+  const englishVoices = voices.filter((voice) =>
+    voice.language.toLowerCase().startsWith("en"),
+  );
+
+  const pattern = isFemale ? FEMALE_VOICE_PATTERN : MALE_VOICE_PATTERN;
+  const excludePattern = isFemale ? MALE_VOICE_PATTERN : FEMALE_VOICE_PATTERN;
+
+  return (
+    englishVoices.find((voice) => {
+      const label = `${voice.name} ${voice.identifier}`;
+      return pattern.test(label) && !excludePattern.test(label);
+    }) ??
+    englishVoices.find((voice) => {
+      const label = `${voice.name} ${voice.identifier}`;
+      return pattern.test(label);
+    })
+  );
+}
 
 export default function HomeScreen() {
   const [message, setMessage] = useState("");
@@ -66,6 +93,25 @@ export default function HomeScreen() {
     null,
   );
   const skipNextOutsideResetRef = useRef(false);
+  const availableVoicesRef = useRef<Speech.Voice[]>([]);
+
+  useEffect(() => {
+    let mounted = true;
+
+    Speech.getAvailableVoicesAsync()
+      .then((voices) => {
+        if (mounted) {
+          availableVoicesRef.current = voices;
+        }
+      })
+      .catch(() => {
+        // Ignore if voices cannot be queried ahead of time.
+      });
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   useEffect(() => {
     const logoAnimation = Animated.parallel([
@@ -154,21 +200,6 @@ export default function HomeScreen() {
     handleReplaySpeech,
     handleChatReplyChange,
   } = useInstantMode(selectedCharacter);
-
-  // --------------------------------
-  // LIVE MODE
-  // --------------------------------
-
-  const {
-    sessionToken: liveSessionToken,
-    sessionState: liveSessionState,
-    isStreamReady: liveIsStreamReady,
-    isLoading: liveIsLoading,
-    error: liveError,
-    handleStartSession: startLiveSession,
-    handleStopSession: stopLiveSession,
-    handleLiveEvent,
-  } = useLiveAvatar();
 
   // --------------------------------
   // INSTANT AVATAR BLINK ANIMATION
@@ -317,6 +348,7 @@ export default function HomeScreen() {
       return;
     }
 
+    handleStopSpeech();
     setIsInstantBlinking(false);
     setGreetingPose(null);
     setSelectedCharacter(character);
@@ -328,8 +360,7 @@ export default function HomeScreen() {
     studioIsProcessingAudio ||
     instantIsRecording ||
     instantIsStartingRecording ||
-    instantIsProcessingAudio ||
-    liveIsLoading;
+    instantIsProcessingAudio;
 
   const handleModeChange = (mode: ConversationMode) => {
     resetHeadingTaps();
@@ -344,13 +375,6 @@ export default function HomeScreen() {
 
     if (selectedMode === "instant") {
       handleStopSpeech();
-    }
-
-    if (
-      selectedMode === "live" &&
-      (liveIsStreamReady || liveSessionToken !== "")
-    ) {
-      void stopLiveSession();
     }
 
     setIsInstantBlinking(false);
@@ -404,8 +428,20 @@ export default function HomeScreen() {
     setIsInstantBlinking(false);
     setGreetingPose("blink");
 
-    activeGreetingTimerRef.current = setTimeout(() => {
+    activeGreetingTimerRef.current = setTimeout(async () => {
       setGreetingPose("hi");
+
+      let voices = availableVoicesRef.current;
+      if (voices.length === 0) {
+        try {
+          voices = await Speech.getAvailableVoicesAsync();
+          availableVoicesRef.current = voices;
+        } catch {
+          voices = [];
+        }
+      }
+
+      const preferredVoice = pickGreetingVoice(voices, isFemaleCharacter);
 
       const resetGreeting = () => {
         if (activeGreetingFallbackRef.current) {
@@ -416,9 +452,10 @@ export default function HomeScreen() {
       };
 
       Speech.speak("Hi", {
-        language: "en-US",
+        language: preferredVoice?.language ?? "en-US",
+        voice: preferredVoice?.identifier,
         rate: 0.85,
-        pitch: isFemaleCharacter ? 1.05 : 0.9,
+        pitch: isFemaleCharacter ? 1.05 : preferredVoice ? 0.9 : 0.72,
         volume: 1,
         onDone: resetGreeting,
         onStopped: resetGreeting,
@@ -443,35 +480,31 @@ export default function HomeScreen() {
     };
   }, []);
 
-  // Derive current avatar frame cleanly during render
+  // Derive current character frames and active frame cleanly during render
   const effectiveBlinking =
     selectedMode === "instant" && instantIsSpeaking && isInstantBlinking;
 
-  const avatarImageSource = greetingPose
-    ? getCharacterPoseSource(
-        selectedMode === "instant" ? selectedCharacter : "male",
-        greetingPose,
-        unlockedCharacters,
-      )
+  const stageCharacter: CharacterId =
+    selectedMode === "instant" ? selectedCharacter : "male";
+
+  const avatarCharacterKey = getCharacterAssetKey(
+    stageCharacter,
+    unlockedCharacters,
+  );
+  const avatarFrames = getCharacterFrames(
+    stageCharacter,
+    unlockedCharacters,
+  );
+
+  const activeAvatarFrame: AvatarFrameKey = greetingPose
+    ? `pose:${greetingPose}`
     : selectedMode !== "instant"
-      ? getCharacterPoseSource("male", "person", unlockedCharacters)
+      ? "pose:person"
       : !instantIsSpeaking
-        ? getCharacterPoseSource(
-            selectedCharacter,
-            "person",
-            unlockedCharacters,
-          )
+        ? "pose:person"
         : effectiveBlinking
-          ? getCharacterPoseSource(
-              selectedCharacter,
-              "blink",
-              unlockedCharacters,
-            )
-          : getCharacterMouthSource(
-              selectedCharacter,
-              instantMouthImage,
-              unlockedCharacters,
-            );
+          ? "pose:blink"
+          : `mouth:${instantMouthImage}`;
 
   // Branded opening screen
   if (showIntro) {
@@ -625,13 +658,13 @@ export default function HomeScreen() {
           )}
 
           {/* SHARED AVATAR DISPLAY */}
-          {selectedMode !== "live" && (
-            <AvatarStage
-              imageSource={avatarImageSource}
-              avatarVideoUrl={selectedMode === "studio" ? avatarVideoUrl : ""}
-              onCancelVideo={handleCancelVideo}
-            />
-          )}
+          <AvatarStage
+            characterKey={avatarCharacterKey}
+            frames={avatarFrames}
+            activeFrame={activeAvatarFrame}
+            avatarVideoUrl={selectedMode === "studio" ? avatarVideoUrl : ""}
+            onCancelVideo={handleCancelVideo}
+          />
 
           {/* ACTIVE BUTTON */}
           <Pressable
@@ -668,20 +701,6 @@ export default function HomeScreen() {
               onTogglePlayRecording={toggleInstantPlayRecording}
               onReplayResponseAudio={handleReplaySpeech}
               onChatReplyChange={handleChatReplyChange}
-            />
-          )}
-
-          {/* LIVE MODE */}
-          {selectedMode === "live" && (
-            <LiveAvatarStage
-              sessionToken={liveSessionToken}
-              sessionState={liveSessionState}
-              isStreamReady={liveIsStreamReady}
-              isLoading={liveIsLoading}
-              error={liveError}
-              onStartSession={startLiveSession}
-              onStopSession={stopLiveSession}
-              onLiveEvent={handleLiveEvent}
             />
           )}
 

@@ -1,4 +1,5 @@
 import { Platform } from "react-native";
+import { File } from "expo-file-system";
 
 export function getApiBaseUrl(): string {
   const apiUrl = process.env.EXPO_PUBLIC_API_URL;
@@ -52,10 +53,16 @@ export async function transcribeRecording(
     formData.append("audio", audioBlob, `recording.${extension}`);
   } else {
     const { ext, mimeType } = getMimeTypeForUri(recordingUri);
+    const audioFile = new File(recordingUri);
+    const resolvedType =
+      audioFile.type && audioFile.type.startsWith("audio/")
+        ? audioFile.type
+        : mimeType;
+
     formData.append("audio", {
-      uri: recordingUri,
-      name: `recording.${ext}`,
-      type: mimeType,
+      name: audioFile.name || `recording.${ext}`,
+      type: resolvedType,
+      bytes: () => audioFile.bytes(),
     } as unknown as Blob);
   }
 

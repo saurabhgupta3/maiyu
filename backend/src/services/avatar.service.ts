@@ -24,7 +24,7 @@ export const generateAvatarVideo = async (
     }
 
     // 1. Generate speech audio using Gemini.
-    const audioBuffer = await generateSpeech(text);
+    const audioBuffer = await generateSpeech(text, "male");
 
     // 2. Prepare the Sync Labs request.
     const formData = new FormData();

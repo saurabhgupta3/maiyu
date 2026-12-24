@@ -6,12 +6,10 @@ import { useEffect, useRef, useState } from "react";
 import AvatarStage from "../components/maiyu/AvatarStage";
 import VoiceControls from "../components/maiyu/VoiceControls";
 import ModeSelector from "../components/maiyu/ModeSelector";
-import LiveAvatarStage from "../components/maiyu/LiveAvatarStage";
 import SecretUnlockModal from "../components/maiyu/SecretUnlockModal";
 
 import { useStudioMode } from "../hooks/useStudioMode";
 import { useInstantMode } from "../hooks/useInstantMode";
-import { useLiveAvatar } from "../hooks/useLiveAvatar";
 
 import type {
     CharacterId,
@@ -157,20 +155,6 @@ export default function Home() {
         handleReplaySpeech,
         handleChatReplyChange,
     } = useInstantMode(selectedCharacter);
-
-    // --------------------------------
-    // LIVE MODE
-    // --------------------------------
-
-    const {
-        videoRef: liveVideoRef,
-        sessionState: liveSessionState,
-        isStreamReady: liveIsStreamReady,
-        isLoading: liveIsLoading,
-        error: liveError,
-        handleStartSession: startLiveSession,
-        handleStopSession: stopLiveSession,
-    } = useLiveAvatar();
 
     // --------------------------------
     // INSTANT AVATAR BLINK ANIMATION
@@ -392,8 +376,7 @@ export default function Home() {
         studioIsProcessingAudio ||
         instantIsRecording ||
         instantIsStartingRecording ||
-        instantIsProcessingAudio ||
-        liveIsLoading;
+        instantIsProcessingAudio;
 
     const handleModeChange = (mode: ConversationMode) => {
         if (isModeBusy) {
@@ -406,10 +389,6 @@ export default function Home() {
 
         if (selectedMode === "instant") {
             handleStopSpeech();
-        }
-
-        if (selectedMode === "live" && liveIsStreamReady) {
-            void stopLiveSession();
         }
 
         setIsInstantBlinking(false);
@@ -763,29 +742,27 @@ export default function Home() {
 
             {/* SHARED AVATAR DISPLAY */}
 
-            {selectedMode !== "live" && (
-                <AvatarStage
-                    imgSrc={imgSrc}
-                    avatarVideoUrl={
-                        selectedMode === "studio"
-                            ? avatarVideoUrl
-                            : ""
-                    }
-                    avatarVideoRef={avatarVideoRef}
-                    onCancelVideo={handleCancelVideo}
-                    onVideoPlay={() =>
-                        console.log("Maiyu is speaking...")
-                    }
-                    onVideoEnded={() =>
-                        console.log("Maiyu finished speaking.")
-                    }
-                    onVideoError={() =>
-                        console.error(
-                            "The generated video could not be played."
-                        )
-                    }
-                />
-            )}
+            <AvatarStage
+                imgSrc={imgSrc}
+                avatarVideoUrl={
+                    selectedMode === "studio"
+                        ? avatarVideoUrl
+                        : ""
+                }
+                avatarVideoRef={avatarVideoRef}
+                onCancelVideo={handleCancelVideo}
+                onVideoPlay={() =>
+                    console.log("Maiyu is speaking...")
+                }
+                onVideoEnded={() =>
+                    console.log("Maiyu finished speaking.")
+                }
+                onVideoError={() =>
+                    console.error(
+                        "The generated video could not be played."
+                    )
+                }
+            />
 
             {/* ACTIVE BUTTON */}
 
@@ -819,20 +796,6 @@ export default function Home() {
                     onStopRecording={stopInstantRecording}
                     onReplayResponseAudio={handleReplaySpeech}
                     onChatReplyChange={handleChatReplyChange}
-                />
-            )}
-
-            {/* LIVE MODE */}
-
-            {selectedMode === "live" && (
-                <LiveAvatarStage
-                    videoRef={liveVideoRef}
-                    sessionState={liveSessionState}
-                    isStreamReady={liveIsStreamReady}
-                    isLoading={liveIsLoading}
-                    error={liveError}
-                    onStartSession={startLiveSession}
-                    onStopSession={stopLiveSession}
                 />
             )}
 
