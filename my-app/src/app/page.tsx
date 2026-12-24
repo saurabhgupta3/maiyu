@@ -1,12 +1,14 @@
-
 "use client";
 
+import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 
+import logoImg from "./icon.png";
 import AvatarStage from "../components/maiyu/AvatarStage";
 import VoiceControls from "../components/maiyu/VoiceControls";
 import ModeSelector from "../components/maiyu/ModeSelector";
 import SecretUnlockModal from "../components/maiyu/SecretUnlockModal";
+import ThemeToggle from "../components/maiyu/ThemeToggle";
 
 import { useStudioMode } from "../hooks/useStudioMode";
 import { useInstantMode } from "../hooks/useInstantMode";
@@ -17,12 +19,10 @@ import type {
     UnlockedCharacter,
 } from "../types/maiyu";
 
-import { parseDevanagari } from "@/lib/hindi-parser/parser";
-
 export default function Home() {
     const [message, setMessage] = useState("");
 
-    const [imgSrc, setImgSrc] = useState("/person.png");
+    const [greetingImgSrc, setGreetingImgSrc] = useState<string | null>(null);
 
     const [selectedCharacter, setSelectedCharacter] =
         useState<CharacterId>("male");
@@ -51,8 +51,6 @@ export default function Home() {
 
     const headingClickResetTimerRef =
         useRef<ReturnType<typeof setTimeout> | null>(null);
-
-    const parsedText = parseDevanagari("किताब");
 
     // --------------------------------
     // AVATAR IMAGE HELPERS
@@ -130,7 +128,7 @@ export default function Home() {
         handleStopRecording: stopStudioRecording,
         handleCancelVideo,
     } = useStudioMode(() => {
-        setImgSrc("/person.png");
+        setGreetingImgSrc(null);
     });
 
     // --------------------------------
@@ -165,7 +163,6 @@ export default function Home() {
             selectedMode !== "instant" ||
             !instantIsSpeaking
         ) {
-            setIsInstantBlinking(false);
             return;
         }
 
@@ -244,48 +241,6 @@ export default function Home() {
     ]);
 
     // --------------------------------
-    // INSTANT AVATAR IMAGE SWITCHING
-    // --------------------------------
-
-    useEffect(() => {
-        if (selectedMode !== "instant") {
-            setImgSrc("/person.png");
-            return;
-        }
-
-        // When speech is not playing, show the selected character.
-        if (!instantIsSpeaking) {
-            setImgSrc(
-                getCharacterImage(selectedCharacter, "person")
-            );
-            return;
-        }
-
-        // During blinking, show the selected character's blink image.
-        if (isInstantBlinking) {
-            setImgSrc(
-                getCharacterImage(selectedCharacter, "blink")
-            );
-            return;
-        }
-
-        // During speech, use the selected character's mouth assets.
-        setImgSrc(
-            getCharacterMouthImage(
-                selectedCharacter,
-                instantMouthImage
-            )
-        );
-    }, [
-        selectedMode,
-        selectedCharacter,
-        unlockedCharacters,
-        instantIsSpeaking,
-        instantMouthImage,
-        isInstantBlinking,
-    ]);
-
-    // --------------------------------
     // SECRET CHARACTER UNLOCK TRIGGER
     // --------------------------------
 
@@ -299,11 +254,6 @@ export default function Home() {
     };
 
     useEffect(() => {
-        if (selectedMode !== "instant") {
-            resetHeadingClicks();
-            return;
-        }
-
         const handleDocumentMouseDown = (event: MouseEvent) => {
             if (
                 headingRef.current &&
@@ -320,7 +270,7 @@ export default function Home() {
             document.removeEventListener("mousedown", handleDocumentMouseDown);
             resetHeadingClicks();
         };
-    }, [selectedMode]);
+    }, []);
 
     const handleHeadingClick = () => {
         if (headingClickResetTimerRef.current) {
@@ -352,22 +302,7 @@ export default function Home() {
     };
 
     // --------------------------------
-    // CHARACTER SWITCHING
-    // --------------------------------
-
-    const handleCharacterChange = (
-        character: CharacterId
-    ) => {
-        if (selectedCharacter === character) {
-            return;
-        }
-
-        setIsInstantBlinking(false);
-        setSelectedCharacter(character);
-    };
-
-    // --------------------------------
-    // MODE SWITCHING
+    // MODE & CHARACTER SWITCHING
     // --------------------------------
 
     const isModeBusy =
@@ -392,9 +327,29 @@ export default function Home() {
         }
 
         setIsInstantBlinking(false);
-        setImgSrc("/person.png");
+        setGreetingImgSrc(null);
 
         setSelectedMode(mode);
+    };
+
+    const handleCharacterChange = (
+        character: CharacterId
+    ) => {
+        if (isModeBusy) {
+            return;
+        }
+
+        if (selectedMode !== "instant") {
+            handleModeChange("instant");
+        }
+
+        if (selectedCharacter === character) {
+            return;
+        }
+
+        setIsInstantBlinking(false);
+        setGreetingImgSrc(null);
+        setSelectedCharacter(character);
     };
 
     // --------------------------------
@@ -462,16 +417,11 @@ export default function Home() {
             "hi"
         );
 
-        const normalImage = getCharacterImage(
-            character,
-            "person"
-        );
-
         setIsInstantBlinking(false);
-        setImgSrc(blinkImage);
+        setGreetingImgSrc(blinkImage);
 
         activeGreetingTimerRef.current = setTimeout(() => {
-            setImgSrc(greetingImage);
+            setGreetingImgSrc(greetingImage);
 
             const speech = new SpeechSynthesisUtterance("Hi");
 
@@ -480,7 +430,7 @@ export default function Home() {
             const preferredVoicePattern =
                 isFemaleCharacter
                     ? /female|zira|samantha|susan|karen|victoria|aria|jenny/i
-                    : /male|david|mark|daniel|alex|guy/i;
+                    : /\bmale\b|david|mark|daniel|alex|guy/i;
 
             const englishVoices = voices.filter((voice) =>
                 voice.lang.toLowerCase().startsWith("en")
@@ -504,7 +454,7 @@ export default function Home() {
                     activeGreetingFallbackRef.current = null;
                 }
 
-                setImgSrc(normalImage);
+                setGreetingImgSrc(null);
             };
 
             speech.onend = resetGreeting;
@@ -539,282 +489,227 @@ export default function Home() {
     }, []);
 
     // --------------------------------
-    // HINDI PARSER TESTING
+    // DERIVED AVATAR IMAGE
     // --------------------------------
 
-    const testWords = [
-        "किताब",
-        "नमस्ते",
-        "प्रोग्रामिंग",
-        "आर्टिफिशियल",
-    ];
+    const effectiveBlinking =
+        selectedMode === "instant" &&
+        instantIsSpeaking &&
+        isInstantBlinking;
 
-    const testResults = testWords.map((word) => ({
-        word,
-        parsed: parseDevanagari(word),
-    }));
+    const imgSrc =
+        greetingImgSrc ??
+        (selectedMode !== "instant"
+            ? "/person.png"
+            : !instantIsSpeaking
+                ? getCharacterImage(selectedCharacter, "person")
+                : effectiveBlinking
+                    ? getCharacterImage(selectedCharacter, "blink")
+                    : getCharacterMouthImage(
+                        selectedCharacter,
+                        instantMouthImage
+                    ));
 
     // --------------------------------
     // HOMEPAGE
     // --------------------------------
 
     return (
-        <main className="flex min-h-screen flex-col items-center justify-evenly gap-5 px-4 py-8">
+        <div className="min-h-screen bg-white text-gray-900 transition-colors dark:bg-neutral-950 dark:text-neutral-100">
+            {/* TOP NAVBAR */}
+            <header className="sticky top-0 z-30 border-b border-gray-200 bg-white/95 backdrop-blur-xs dark:border-neutral-800 dark:bg-neutral-950/95">
+                <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
+                    {/* UPPER LEFT: LOGO + TITLE + TAGLINE */}
+                    <div className="flex items-center gap-2.5">
+                        <Image
+                            src={logoImg}
+                            alt="Maiyu logo"
+                            width={36}
+                            height={36}
+                            className="h-9 w-9 shrink-0 rounded-lg object-cover"
+                            priority
+                        />
 
-            <h1 className="text-center text-3xl font-bold">
-                Maiyu — AI Talker
-            </h1>
-
-            {/* <pre className="max-w-full overflow-x-auto rounded-lg bg-gray-900 p-4 text-sm text-white">
-                {JSON.stringify(parsedText, null, 2)}
-            </pre> */}
-
-            {/* <div className="w-full max-w-3xl space-y-5">
-                {testResults.map((item) => (
-                    <div
-                        key={item.word}
-                        className="rounded-xl bg-gray-900 p-5 text-white"
-                    >
-                        <h2 className="mb-3 text-xl font-bold">
-                            {item.word}
-                        </h2>
-
-                        <div className="mb-3 flex flex-wrap gap-2">
-                            {item.parsed.map((unit, index) => (
-                                <div
-                                    key={`${item.word}-${index}`}
-                                    className="rounded-lg bg-gray-800 p-3"
-                                >
-                                    <p className="text-xl font-bold">
-                                        {unit.text}
-                                    </p>
-
-                                    <p className="text-sm text-blue-300">
-                                        {unit.consonants.join(" + ") ||
-                                            "No consonant"}
-                                    </p>
-
-                                    <p className="text-sm text-green-300">
-                                        {unit.vowel ?? "No vowel"}
-                                    </p>
-                                </div>
-                            ))}
+                        <div className="min-w-0">
+                            <h1 className="text-sm font-bold leading-tight text-gray-900 sm:text-base dark:text-neutral-100">
+                                Maiyu — AI Talker
+                            </h1>
+                            <p className="text-xs text-gray-600 dark:text-neutral-400">
+                                Talk naturally with Maiyu, an interactive AI talker.
+                            </p>
                         </div>
-
-                        <pre className="overflow-x-auto whitespace-pre-wrap text-sm">
-                            {JSON.stringify(item.parsed, null, 2)}
-                        </pre>
                     </div>
-                ))}
-            </div> */}
 
-            <p className="max-w-xl text-center text-xl">
-                Talk naturally with Maiyu, an interactive AI talker.
-            </p>
-
-            {/* MODE SELECTOR */}
-
-            <ModeSelector
-                selectedMode={selectedMode}
-                onModeChange={handleModeChange}
-                disabled={isModeBusy}
-            />
-
-            <button
-                onClick={handleClick}
-                className="rounded-md border border-green-500 bg-green-500 px-4 py-2 font-bold text-purple-500"
-            >
-                How to use
-            </button>
-
-            {/* CHARACTER SELECTOR */}
-
-            {selectedMode === "instant" && (
-                <div className="w-full max-w-md space-y-3">
-                    <h2
-                        ref={headingRef}
-                        onClick={handleHeadingClick}
-                        className="text-center text-lg font-semibold"
-                    >
-                        Choose your Maiyu
-                    </h2>
-
-                    <div className="grid grid-cols-2 gap-3">
-                        {/* MALE */}
-
+                    {/* RIGHT ACTIONS: HOW TO USE + THEME TOGGLE */}
+                    <div className="flex items-center gap-2">
                         <button
                             type="button"
-                            onClick={() =>
-                                handleCharacterChange("male")
-                            }
-                            aria-pressed={
-                                selectedCharacter === "male"
-                            }
-                            className={`rounded-xl border p-4 text-center transition ${
-                                selectedCharacter === "male"
-                                    ? "border-green-600 bg-green-50 ring-2 ring-green-600"
-                                    : "border-gray-300 bg-white hover:border-gray-500"
-                            }`}
+                            onClick={handleClick}
+                            className="rounded-md border border-green-600 bg-green-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-green-700"
                         >
-                            <span className="block text-lg font-semibold text-gray-900">
-                                Male
-                            </span>
-
-                            <span className="mt-1 block text-xs text-gray-600">
-                                Original Maiyu
-                            </span>
-
-                            {selectedCharacter === "male" && (
-                                <span className="mt-2 block text-xs font-semibold text-green-700">
-                                    Selected
-                                </span>
-                            )}
+                            How to use
                         </button>
 
-                        {/* FEMALE */}
-
-                        <button
-                            type="button"
-                            onClick={() =>
-                                handleCharacterChange("female")
-                            }
-                            aria-pressed={
-                                selectedCharacter === "female"
-                            }
-                            className={`rounded-xl border p-4 text-center transition ${
-                                selectedCharacter === "female"
-                                    ? "border-green-600 bg-green-50 ring-2 ring-green-600"
-                                    : "border-gray-300 bg-white hover:border-gray-500"
-                            }`}
-                        >
-                            <span className="block text-lg font-semibold text-gray-900">
-                                Female
-                            </span>
-
-                            <span className="mt-1 block text-xs text-gray-600">
-                                New Maiyu
-                            </span>
-
-                            {selectedCharacter === "female" && (
-                                <span className="mt-2 block text-xs font-semibold text-green-700">
-                                    Selected
-                                </span>
-                            )}
-                        </button>
-
-                        {unlockedCharacters.map((character) => {
-                            const isSelected =
-                                selectedCharacter === character.id;
-
-                            return (
-                                <button
-                                    key={character.id}
-                                    type="button"
-                                    onClick={() =>
-                                        handleCharacterChange(character.id)
-                                    }
-                                    aria-pressed={isSelected}
-                                    className={`rounded-xl border p-4 text-center transition ${
-                                        isSelected
-                                            ? "border-green-600 bg-green-50 ring-2 ring-green-600"
-                                            : "border-gray-300 bg-white hover:border-gray-500"
-                                    }`}
-                                >
-                                    <span className="block text-lg font-semibold text-gray-900">
-                                        {character.name}
-                                    </span>
-
-                                    <span className="mt-1 block text-xs text-gray-600">
-                                        {character.subtitle}
-                                    </span>
-
-                                    {isSelected && (
-                                        <span className="mt-2 block text-xs font-semibold text-green-700">
-                                            Selected
-                                        </span>
-                                    )}
-                                </button>
-                            );
-                        })}
+                        <ThemeToggle />
                     </div>
                 </div>
-            )}
+            </header>
 
-            {/* SHARED AVATAR DISPLAY */}
+            <main className="mx-auto flex w-full max-w-3xl flex-col items-center gap-5 px-4 py-6">
+                {/* HOW TO USE MESSAGE */}
+                {message && (
+                    <div className="flex w-full max-w-md items-center justify-between gap-3 rounded-lg border border-gray-200 bg-gray-50 px-4 py-2.5 text-sm text-gray-800 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200">
+                        <p>{message}</p>
+                        <button
+                            type="button"
+                            onClick={() => setMessage("")}
+                            className="shrink-0 text-xs font-semibold text-gray-500 hover:text-gray-800 dark:text-neutral-400 dark:hover:text-neutral-200"
+                        >
+                            Close
+                        </button>
+                    </div>
+                )}
 
-            <AvatarStage
-                imgSrc={imgSrc}
-                avatarVideoUrl={
-                    selectedMode === "studio"
-                        ? avatarVideoUrl
-                        : ""
-                }
-                avatarVideoRef={avatarVideoRef}
-                onCancelVideo={handleCancelVideo}
-                onVideoPlay={() =>
-                    console.log("Maiyu is speaking...")
-                }
-                onVideoEnded={() =>
-                    console.log("Maiyu finished speaking.")
-                }
-                onVideoError={() =>
-                    console.error(
-                        "The generated video could not be played."
-                    )
-                }
-            />
+                {/* EXPERIENCE + CHARACTER SELECTOR DIRECTLY ABOVE MODEL IMAGE */}
+                <ModeSelector
+                    selectedMode={selectedMode}
+                    onModeChange={handleModeChange}
+                    disabled={isModeBusy}
+                >
+                    <div className="space-y-1.5">
+                        <h2
+                            ref={headingRef}
+                            onClick={handleHeadingClick}
+                            className="text-center text-[11px] font-medium text-gray-700 select-none dark:text-neutral-300"
+                        >
+                            Choose your Maiyu
+                        </h2>
 
-            {/* ACTIVE BUTTON */}
+                        <div className="grid grid-cols-2 gap-1.5">
+                            {/* MALE */}
+                            <button
+                                type="button"
+                                onClick={() => handleCharacterChange("male")}
+                                disabled={isModeBusy}
+                                aria-pressed={
+                                    selectedMode === "instant" &&
+                                    selectedCharacter === "male"
+                                }
+                                className={`rounded-lg border px-2 py-1.5 text-center text-xs transition disabled:cursor-not-allowed disabled:opacity-50 ${selectedMode === "instant" &&
+                                    selectedCharacter === "male"
+                                    ? "border-green-600 bg-white font-semibold text-green-700 ring-1 ring-green-600 dark:border-emerald-500 dark:bg-neutral-900 dark:text-emerald-400 dark:ring-emerald-500"
+                                    : "border-gray-200 bg-white text-gray-800 hover:border-gray-400 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:border-neutral-600"
+                                    }`}
+                            >
+                                Male
+                            </button>
 
-            <button
-                onClick={handleActiveClick}
-                className="rounded-md border border-green-500 bg-green-500 px-4 py-2 font-bold text-purple-500"
-            >
-                Active
-            </button>
+                            {/* FEMALE */}
+                            <button
+                                type="button"
+                                onClick={() => handleCharacterChange("female")}
+                                disabled={isModeBusy}
+                                aria-pressed={
+                                    selectedMode === "instant" &&
+                                    selectedCharacter === "female"
+                                }
+                                className={`rounded-lg border px-2 py-1.5 text-center text-xs transition disabled:cursor-not-allowed disabled:opacity-50 ${selectedMode === "instant" &&
+                                    selectedCharacter === "female"
+                                    ? "border-green-600 bg-white font-semibold text-green-700 ring-1 ring-green-600 dark:border-emerald-500 dark:bg-neutral-900 dark:text-emerald-400 dark:ring-emerald-500"
+                                    : "border-gray-200 bg-white text-gray-800 hover:border-gray-400 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:border-neutral-600"
+                                    }`}
+                            >
+                                Female
+                            </button>
 
-            {message && (
-                <p className="text-center text-xl">
-                    {message}
-                </p>
-            )}
+                            {unlockedCharacters.map((character) => {
+                                const isSelected =
+                                    selectedMode === "instant" &&
+                                    selectedCharacter === character.id;
 
-            {/* INSTANT MODE */}
+                                return (
+                                    <button
+                                        key={character.id}
+                                        type="button"
+                                        onClick={() =>
+                                            handleCharacterChange(character.id)
+                                        }
+                                        disabled={isModeBusy}
+                                        aria-pressed={isSelected}
+                                        className={`rounded-lg border px-2 py-1.5 text-center text-xs transition disabled:cursor-not-allowed disabled:opacity-50 ${isSelected
+                                            ? "border-green-600 bg-white font-semibold text-green-700 ring-1 ring-green-600 dark:border-emerald-500 dark:bg-neutral-900 dark:text-emerald-400 dark:ring-emerald-500"
+                                            : "border-gray-200 bg-white text-gray-800 hover:border-gray-400 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:border-neutral-600"
+                                            }`}
+                                    >
+                                        {character.name}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+                </ModeSelector>
 
-            {selectedMode === "instant" && (
-                <VoiceControls
-                    isRecording={instantIsRecording}
-                    isStartingRecording={instantIsStartingRecording}
-                    isProcessingAudio={instantIsProcessingAudio}
-                    audioStatus={instantAudioStatus}
-                    recordedAudioUrl={instantRecordedAudioUrl}
-                    transcript={instantTranscript}
-                    chatReply={instantChatReply}
-                    responseAudioUrl={speechAudioUrl}
-                    isSpeaking={instantIsSpeaking}
-                    onStartRecording={startInstantRecording}
-                    onStopRecording={stopInstantRecording}
-                    onReplayResponseAudio={handleReplaySpeech}
-                    onChatReplyChange={handleChatReplyChange}
+                {/* SHARED AVATAR DISPLAY */}
+                <AvatarStage
+                    imgSrc={imgSrc}
+                    avatarVideoUrl={
+                        selectedMode === "studio"
+                            ? avatarVideoUrl
+                            : ""
+                    }
+                    avatarVideoRef={avatarVideoRef}
+                    onCancelVideo={handleCancelVideo}
+                    onVideoPlay={() =>
+                        console.log("Maiyu is speaking...")
+                    }
+                    onVideoEnded={() =>
+                        console.log("Maiyu finished speaking.")
+                    }
+                    onVideoError={() =>
+                        console.error(
+                            "The generated video could not be played."
+                        )
+                    }
                 />
-            )}
 
-            {/* STUDIO MODE */}
-
-            {selectedMode === "studio" && (
-                <VoiceControls
-                    isRecording={studioIsRecording}
-                    isStartingRecording={studioIsStartingRecording}
-                    isProcessingAudio={studioIsProcessingAudio}
-                    audioStatus={studioAudioStatus}
-                    recordedAudioUrl={studioRecordedAudioUrl}
-                    transcript={studioTranscript}
-                    chatReply={studioChatReply}
-                    onStartRecording={startStudioRecording}
-                    onStopRecording={stopStudioRecording}
-                    onReplayResponseAudio={() => {}}
-                />
-            )}
+                {/* INSTANT / STUDIO TWO-BUTTON BAR & PROCESS DETAILS */}
+                {selectedMode === "instant" ? (
+                    <VoiceControls
+                        key="instant"
+                        mode="instant"
+                        isRecording={instantIsRecording}
+                        isStartingRecording={instantIsStartingRecording}
+                        isProcessingAudio={instantIsProcessingAudio}
+                        audioStatus={instantAudioStatus}
+                        recordedAudioUrl={instantRecordedAudioUrl}
+                        transcript={instantTranscript}
+                        chatReply={instantChatReply}
+                        responseAudioUrl={speechAudioUrl}
+                        isSpeaking={instantIsSpeaking}
+                        onGreetClick={handleActiveClick}
+                        onStartRecording={startInstantRecording}
+                        onStopRecording={stopInstantRecording}
+                        onReplayResponseAudio={handleReplaySpeech}
+                        onChatReplyChange={handleChatReplyChange}
+                    />
+                ) : (
+                    <VoiceControls
+                        key="studio"
+                        mode="studio"
+                        isRecording={studioIsRecording}
+                        isStartingRecording={studioIsStartingRecording}
+                        isProcessingAudio={studioIsProcessingAudio}
+                        audioStatus={studioAudioStatus}
+                        recordedAudioUrl={studioRecordedAudioUrl}
+                        transcript={studioTranscript}
+                        chatReply={studioChatReply}
+                        onGreetClick={handleActiveClick}
+                        onStartRecording={startStudioRecording}
+                        onStopRecording={stopStudioRecording}
+                        onReplayResponseAudio={() => { }}
+                    />
+                )}
+            </main>
 
             {isUnlockModalOpen && (
                 <SecretUnlockModal
@@ -822,6 +717,6 @@ export default function Home() {
                     onUnlock={handleCharacterUnlocked}
                 />
             )}
-        </main>
+        </div>
     );
 }

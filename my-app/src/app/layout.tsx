@@ -20,13 +20,31 @@ export const metadata: Metadata = {
         "Maiyu is an interactive AI talker that lets you communicate naturally with AI.",
 };
 
+const themeInitScript = `
+(function () {
+  try {
+    var saved = localStorage.getItem("maiyu-theme");
+    var isDark = saved === "dark" || (!saved && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.classList.toggle("dark", isDark);
+  } catch (e) {}
+})();
+`;
+
 export default function RootLayout({ children }: LayoutProps<"/">) {
     return (
         <html
             lang="en"
+            suppressHydrationWarning
             className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
         >
-            <body className="min-h-full flex flex-col">{children}</body>
+            <head>
+                <script
+                    dangerouslySetInnerHTML={{ __html: themeInitScript }}
+                />
+            </head>
+            <body className="min-h-full flex flex-col bg-white text-gray-900 transition-colors dark:bg-neutral-950 dark:text-neutral-100">
+                {children}
+            </body>
         </html>
     );
 }

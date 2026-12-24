@@ -94,10 +94,10 @@ const SecretUnlockModal = ({
                 }
             }}
         >
-            <div className="w-full max-w-sm rounded-xl border border-gray-200 bg-white p-6 shadow-xl">
+            <div className="w-full max-w-sm rounded-xl border border-gray-200 bg-white p-6 shadow-xl dark:border-neutral-800 dark:bg-neutral-900">
                 <h3
                     id="secret-unlock-title"
-                    className="text-lg font-semibold text-gray-900"
+                    className="text-lg font-semibold text-gray-900 dark:text-neutral-100"
                 >
                     Enter Password
                 </h3>
@@ -116,11 +116,11 @@ const SecretUnlockModal = ({
                         placeholder="Password"
                         autoComplete="off"
                         disabled={isSubmitting}
-                        className="w-full rounded-lg border border-gray-300 px-3 py-2 text-gray-900 outline-none focus:border-green-600 focus:ring-2 focus:ring-green-200 disabled:opacity-50"
+                        className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-gray-900 outline-none focus:border-green-600 focus:ring-2 focus:ring-green-200 disabled:opacity-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-100"
                     />
 
                     {error && (
-                        <p className="text-sm font-medium text-red-600">
+                        <p className="text-sm font-medium text-red-600 dark:text-red-400">
                             {error}
                         </p>
                     )}
@@ -130,7 +130,7 @@ const SecretUnlockModal = ({
                             type="button"
                             onClick={onClose}
                             disabled={isSubmitting}
-                            className="rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                            className="rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700"
                         >
                             Cancel
                         </button>

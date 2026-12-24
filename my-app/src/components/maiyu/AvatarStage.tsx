@@ -23,11 +23,9 @@ const AvatarStage = ({
     onVideoError,
 }: AvatarStageProps) => {
     return (
-        <div className="flex flex-col items-center gap-3">
-
+        <div className="flex w-full flex-col items-center gap-3">
             {/* Avatar image or generated video */}
-            <div className="relative h-[400px] w-[400px] max-w-full overflow-hidden">
-
+            <div className="relative aspect-square w-full max-w-[360px] overflow-hidden rounded-2xl border border-gray-200 bg-gray-50 sm:max-w-[400px] dark:border-neutral-800 dark:bg-neutral-900">
                 {avatarVideoUrl ? (
                     <video
                         ref={avatarVideoRef}
@@ -50,19 +48,18 @@ const AvatarStage = ({
                         className="h-full w-full object-contain"
                     />
                 )}
-
             </div>
 
             {/* Cancel generated video */}
             {avatarVideoUrl && (
                 <button
+                    type="button"
                     onClick={onCancelVideo}
-                    className="rounded-md bg-red-600 px-5 py-2 font-semibold text-white transition hover:bg-red-700"
+                    className="rounded-md bg-red-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-red-700"
                 >
                     Cancel video
                 </button>
             )}
-
         </div>
     );
 };
